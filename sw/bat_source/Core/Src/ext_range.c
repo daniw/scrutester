@@ -62,6 +62,7 @@ typedef struct {
 
 static ch_state_t st[EXT_RANGE_CH_COUNT];
 static volatile int32_t value[EXT_RANGE_CH_COUNT];
+static volatile float value_f[EXT_RANGE_CH_COUNT]; // same, unrounded
 // Conversion tables, updated in a critical section (read by the ISR).
 static int32_t offset_counts[EXT_RANGE_CH_COUNT][EXT_RANGE_COUNT];
 static float gain[EXT_RANGE_CH_COUNT][EXT_RANGE_COUNT];
@@ -161,8 +162,9 @@ void ext_range_on_frame(ADS131M04_handle *handle) {
 		s->active = s->pending; // first settled frame: cal switches here
 		int32_t raw = handle->channelData[c];
 		s->over = labs(raw) >= OVERRANGE_COUNTS;
-		value[c] = (int32_t) ((float) (raw - offset_counts[c][s->active])
-				* gain[c][s->active]);
+		value_f[c] = (float) (raw - offset_counts[c][s->active])
+				* gain[c][s->active];
+		value[c] = (int32_t) value_f[c];
 	}
 	if (handle->gain_sent_flag) {
 		handle->gain_sent_flag = 0;
@@ -172,6 +174,10 @@ void ext_range_on_frame(ADS131M04_handle *handle) {
 
 int32_t ext_range_value(uint8_t ch) {
 	return value[ch];
+}
+
+float ext_range_value_f(uint8_t ch) {
+	return value_f[ch];
 }
 
 /** @brief Requests the GAIN register for the current targets, if changed. */

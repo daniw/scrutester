@@ -108,6 +108,8 @@ void ctrl_main_charge_start_ramp(void);
 /* CV outer loop, main context, every statemachine tick while the ISR is in
  * CHG_PHASE_CV: sets the CC loop's current from 4 x max cell voltage. */
 void ctrl_main_charge_cv_step(uint16_t cell_max_mV);
+/* RESISTANCE_1mA outer loop (I_ISO -> buck setpoint), every statemachine tick. */
+void ctrl_main_res_1mA_step(void);
 /* 60V mode bench diagnostics: region (0 buck, 1 4sw, 2 boost), number of
  * region changes, last V_ref/V_in ratio. */
 void ctrl_main_vout_diag(uint8_t *region, uint32_t *changes, float *ratio);

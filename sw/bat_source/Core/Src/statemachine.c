@@ -700,7 +700,11 @@ void statemachine_step(void) {
 		statemachine_output_step();
 		/* fall through to update display !! */
 	case STATEMACHINE_MODE_RESISTANCE_1A:
+		display_update_mode(statemachine_handle.current_mode, statemachine_handle.output_on);
+		break;
+
 	case STATEMACHINE_MODE_RESISTANCE_1mA:
+		ctrl_main_res_1mA_step();
 		display_update_mode(statemachine_handle.current_mode, statemachine_handle.output_on);
 		break;
 

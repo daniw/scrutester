@@ -118,7 +118,7 @@ logic, and the protection interlock.
 | `STATEMACHINE_MODE_60V_OUT` | Regulated voltage output, 0–60 V, buck / 4-switch / boost chosen on the fly (hold OUT to enable) — see §"Full-range voltage source" |
 | `STATEMACHINE_MODE_10A_OUT` | 10 A regulated current output (hold OUT to enable) |
 | `STATEMACHINE_MODE_RESISTANCE_1A` | Milliohmmeter, 1 A pulsed excitation |
-| `STATEMACHINE_MODE_RESISTANCE_1mA` | Ohmmeter, 1 mA excitation |
+| `STATEMACHINE_MODE_RESISTANCE_1mA` | Ohmmeter, ~1 mA excitation through the 10 Ohm I_ISO shunt (`SHUNT_ISO_EN`, Q31 off). `ctrl_main_res_1mA_step()` (once per tick, I-only, gain `CTRL_PARAM_RES_1mA_I_GAIN`) moves the buck setpoint 0..3 V to hold I_ISO at 1000 uA; above ~2 kOhm it saturates at 3 V and the current drops. R = V_TERM / I_ISO (2-wire, float, I_ISO AUTO-ranged down to nA), corrected for the 16.016 MOhm V_TERM divider parallel to the DUT (`ADC_R_VTERM_DIV_OHM`); shown in Ohm, above 9999.9 Ohm in kOhm, OVER above 9999.9 kOhm (`ADC_R_1mA_MAX_OHMX10`) |
 | `STATEMACHINE_MODE_ISOMETER` | Insulation resistance test (HV flyback active) |
 | `STATEMACHINE_MODE_VOLTMETER` | Passive voltage measurement; OK opens the voltage timer (see §"Stopwatch") |
 | `STATEMACHINE_MODE_AMPMETER` | Passive current measurement (SEK half-bridge shorted) |
@@ -541,8 +541,8 @@ per channel (ranges 0..3, labels e.g. V_TERM 1000/300/100/30 V, I_OUT 10 A/3 A/
 per-mode policy (AUTO or a fixed range per channel) is the `ext_range` field of
 `mode_table[]`, applied in `statemachine_entry_tail()` and
 `statemachine_switchtoIdle()` (default range 0; VOLTMETER V_TERM and AMPMETER
-I_OUT AUTO, RESISTANCE_1A I_OUT 2 + V_SENS AUTO, ISOMETER I_ISO 2, 60V/EMI
-V_TERM 2, CHARGE V_TERM 3). A range change is a WREG on the GAIN register
+I_OUT AUTO, RESISTANCE_1A I_OUT 2 + V_SENS AUTO, RESISTANCE_1mA V_TERM 3 +
+I_ISO AUTO, ISOMETER I_ISO 2, 60V/EMI V_TERM 2, CHARGE V_TERM 3). A range change is a WREG on the GAIN register
 sent inside the next DRDY frame (`ADS131M04_requestGain()`; the SPI bus is
 otherwise only used by those DMA frames). The gain change resets that channel's
 filter: for `EXT_RANGE_SETTLE_FRAMES` (3) frames after the WREG frame its value
@@ -705,7 +705,8 @@ Per-mode limits on |V_TERM|, |I_OUT| and I_ISO (external ADC,
 until OUT is released or the mode changes. An overranged ext channel
 (`ext_range_is_over()`: fixed range or range 0) counts as over its limit; on an
 AUTO channel above range 0 the overrange only switches down. `PROTECTION_ISO_MAX_uA`
-is 1300, below the I_ISO range 2 full scale (1.5 mA).
+is 1300, below the I_ISO range 2 full scale (1.5 mA); `PROTECTION_RES_1mA_MAX_uA`
+is 2500 (below the I_ISO range 1 overrange), with the I_OUT limit kept as backup.
 
 An ERROR-level fault forces the converter output off from `statemachine_step()`
 and shows a red banner in the mode screen footer (cleared on the next start).

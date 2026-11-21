@@ -574,12 +574,17 @@ static void update_resistance(statemachine_modes_t mode) {
 	 *    ADCs without changing the statemachine mode), so the threshold
 	 *    test below is load-bearing rather than merely defensive - do not
 	 *    drop it as redundant with the clamp.
-	 *  - RESISTANCE_1mA/Ohmmeter: r_Ohmx10 is an unclamped ratio, only ever
-	 *    UINT32_MAX via the zero-current sentinel - it must not be gated by
+	 *  - RESISTANCE_1mA/Ohmmeter: r_Ohmx10 is UINT32_MAX without current or
+	 *    above ADC_R_1mA_MAX_OHMX10 (9999.9 kOhm); it must not be gated by
 	 *    the milliohm threshold/value, which belongs to the other mode. */
 	uint8_t over_range = (mode == STATEMACHINE_MODE_RESISTANCE_1A) ?
 			(adc_data.r_mOhmx10 > ADC_R_MOHMX10_MAX_VALUE || adc_data.r_mOhmx10 == UINT32_MAX) :
-			(adc_data.r_Ohmx10 > 99999); // field limit 9999.9 (incl. UINT32_MAX)
+			(adc_data.r_Ohmx10 > ADC_R_1mA_MAX_OHMX10);
+	uint8_t kohm = !over_range && mode == STATEMACHINE_MODE_RESISTANCE_1mA
+			&& adc_data.r_Ohmx10 > 99999; // above 9999.9 Ohm
+	if (mode == STATEMACHINE_MODE_RESISTANCE_1mA)
+		LCD_PutStr(BIG_UNIT_X(6), BIG_Y, kohm ? "k" STR_OHM : STR_OHM " ",
+				FONT_BIG, TEXT_PRIMARY, C_BLACK);
 	if (over_range) {
 		snprintf(text, sizeof(text), " OVER ");
 	} else if (mode == STATEMACHINE_MODE_RESISTANCE_1A) {
@@ -587,8 +592,8 @@ static void update_resistance(statemachine_modes_t mode) {
 		snprintf(text, sizeof(text), "%4u.%01u", (unsigned) (adc_data.r_mOhmx10 / 10),
 				(unsigned) (adc_data.r_mOhmx10 % 10));
 	} else {
-		/* Ohmmeter: reformat the same field as Ohms (mOhm/1000), one decimal digit. */
-		uint32_t ohm_x10 = adc_data.r_Ohmx10;
+		/* Ohmmeter: Ohm or kOhm, one decimal digit. */
+		uint32_t ohm_x10 = kohm ? adc_data.r_Ohmx10 / 1000 : adc_data.r_Ohmx10;
 		snprintf(text, sizeof(text), "%4u.%01u", (unsigned) (ohm_x10 / 10),
 				(unsigned) (ohm_x10 % 10));
 	}

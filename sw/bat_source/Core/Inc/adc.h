@@ -62,6 +62,10 @@ extern ADC_HandleTypeDef hadc5;
 // in adc_snapshot_converted() at 50 Hz: fc ~= 2 Hz, same alpha as above.
 #define ADC_EXT_FILT_ALPHA 0.2222f
 #define ADC_R_MOHMX10_MAX_VALUE 5000
+// RESISTANCE_1mA: V_TERM divider (R154..R167), parallel to the DUT.
+#define ADC_R_VTERM_DIV_OHM 16016000.0f
+// RESISTANCE_1mA readout limit: 9999.9 kOhm (display field).
+#define ADC_R_1mA_MAX_OHMX10 99999999u
 
 								// Empirical Value	// Calculated Value 	// Calculation
 

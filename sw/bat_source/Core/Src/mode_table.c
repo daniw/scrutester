@@ -67,13 +67,19 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
      * synced buck path and Timer D trigger as RESISTANCE_1A: 1 MHz with
      * TRG7's post-scaler of 20 and the halving in HAL_ADC_ConvCpltCallback()
      * gives 25 kHz -- exactly CTRL_FREQ, which this mode's PI gains and ramp
-     * are scaled by. */
+     * are scaled by.
+     *
+     * The current runs through the 10 Ohm I_ISO shunt (SHUNT_ISO_EN forces
+     * Q31 off, as in ISOMETER), regulated to ~1 mA by the buck setpoint
+     * (ctrl_main_res_1mA_step(), max 3 V). I_ISO AUTO (small currents of
+     * high resistances need G32), V_TERM range 3 (G32, FS 37.5 V). */
     [STATEMACHINE_MODE_RESISTANCE_1mA] = {
         .ctrl_mode   = CTRL_MODE_RESISTANCE_1mA,
-        .aux_io_mask = GPIO_MASK_OUT_SEL_ISO | GPIO_MASK_DISCHARGE,
+        .aux_io_mask = GPIO_MASK_OUT_SEL_ISO | GPIO_MASK_SHUNT_ISO_EN | GPIO_MASK_DISCHARGE,
         .enable_gpio = GPIO_CONV_CTRL_EN,
         .flags       = MODE_F_LED_OUT_ON | MODE_F_AUTOSTART_CTRL | MODE_F_OUTPUT_ON_ONE,
         .adc_trigger = ADC_TRIGGER_HRTIM_FIXED,
+        .ext_range   = { [EXT_CH_V_TERM] = 3, [EXT_CH_I_ISO] = EXT_RANGE_AUTO },
     },
 
     /* Hold-OUT-to-enable via GPIO_HV_CTRL_EN, output_on forced to 0.

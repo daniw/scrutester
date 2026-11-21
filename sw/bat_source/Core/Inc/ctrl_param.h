@@ -131,7 +131,13 @@
 // Abort limits: PROTECTION_EMI_MAX_* (protection_param.h).
 
 #define CTRL_PARAM_IDLE_VOLTAGE_1A_mV 2000
-#define CTRL_PARAM_IDLE_VOLTAGE_1mA_mV 3000
+
+// RESISTANCE_1mA: I-only outer loop on I_ISO moves the buck setpoint
+// (ctrl_main_res_1mA_step(), once per statemachine tick).
+#define CTRL_PARAM_RES_1mA_CURRENT_uA 1000
+#define CTRL_PARAM_RES_1mA_VMAX_mV 3000
+// mV per uA per tick. Placeholder, bench-tune.
+#define CTRL_PARAM_RES_1mA_I_GAIN 0.2F
 
 // 12 bit DAC code for the "high" half of the RESISTANCE_1A test-current
 // reference square wave. Placeholder mid-scale value only - needs real

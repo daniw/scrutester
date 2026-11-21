@@ -1202,6 +1202,23 @@ static uint32_t adc_ratio_x10(int32_t num, int32_t den)
 	return (uint32_t) (10 * (int64_t) num / den);
 }
 
+/**
+ * @brief RESISTANCE_1mA: DUT from V_TERM / I_ISO, corrected for the V_TERM
+ * divider that is parallel to the DUT.
+ * @param v_mV Summed V_TERM.
+ * @param i_uA Summed I_ISO (same sample count).
+ * @return Ohm x10; UINT32_MAX without current or above ADC_R_1mA_MAX_OHMX10.
+ */
+static uint32_t adc_r_1mA_ohmx10(float v_mV, float i_uA)
+{
+	if (i_uA <= 0.0f) return UINT32_MAX;
+	if (v_mV <= 0.0f) return 0;
+	float r = v_mV * 1000.0f / i_uA;
+	if (r >= ADC_R_VTERM_DIV_OHM) return UINT32_MAX;
+	r = r * ADC_R_VTERM_DIV_OHM / (ADC_R_VTERM_DIV_OHM - r);
+	return (r * 10.0f > (float) ADC_R_1mA_MAX_OHMX10) ? UINT32_MAX : (uint32_t) (r * 10.0f);
+}
+
 void adc_convert_data(void){
 
 	// Fast ADC Data are automatically converted in the step function
@@ -1214,12 +1231,15 @@ void adc_convert_data(void){
 	// (RESISTANCE_1mA: continuous reference) use every tick. Ratio of
 	// ADC_R_AVG_N summed samples -> resistance updates at 10 Hz.
 	static int32_t r_sum_vs_uv, r_sum_vt_mv, r_sum_i_mA;
+	static float r_sum_vt_f, r_sum_iso_f; // RESISTANCE_1mA (mV, uA)
 	static uint8_t r_n;
 	if (adc_injected_mode != STATEMACHINE_MODE_RESISTANCE_1A
 			|| dac_sqwave_high_ms() > ADC_R_SETTLE_ms) {
 		r_sum_vs_uv += adc_data.converted.v_sens_ext_uv;
 		r_sum_vt_mv += adc_data.converted.v_term_ext_mv;
 		r_sum_i_mA += adc_data.converted.i_out_ext_mA;
+		r_sum_vt_f += ext_range_value_f(EXT_CH_V_TERM);
+		r_sum_iso_f += ext_range_value_f(EXT_CH_I_ISO);
 		if (++r_n >= ADC_R_AVG_N) {
 			if (r_sum_i_mA > 0) {
 				uint32_t r_mOhmx10_raw = adc_ratio_x10(r_sum_vs_uv, r_sum_i_mA);
@@ -1241,12 +1261,16 @@ void adc_convert_data(void){
 				adc_data.r_mOhmx10 = UINT32_MAX;
 				adc_data.r_Ohmx10 = UINT32_MAX;
 			}
+			if (adc_injected_mode == STATEMACHINE_MODE_RESISTANCE_1mA)
+				adc_data.r_Ohmx10 = adc_r_1mA_ohmx10(r_sum_vt_f, r_sum_iso_f);
 			r_sum_vs_uv = r_sum_vt_mv = r_sum_i_mA = 0;
+			r_sum_vt_f = r_sum_iso_f = 0.0f;
 			r_n = 0;
 		}
 	} else {
 		// Pulse low: drop the partial block, hold the last values.
 		r_sum_vs_uv = r_sum_vt_mv = r_sum_i_mA = 0;
+		r_sum_vt_f = r_sum_iso_f = 0.0f;
 		r_n = 0;
 	}
 

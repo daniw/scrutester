@@ -15,6 +15,7 @@
 #include "config_store.h"
 #include "bq76905.h"
 #include "mode_table.h"
+#include "ext_range.h"
 #include "vout_region.h"
 
 extern BQ76905_handle bms;
@@ -108,6 +109,7 @@ const ctrl_pid_entry_t ctrl_pid_table[CTRL_PID_TABLE_LEN] = { {
 /******************* Function Prototypes **************************/
 static void ctrl_voltage_buck(int32_t voltage_meas_mV,
 		int32_t voltage_meas_accurate);
+static float res_1mA_ref_mV; // integrator of ctrl_main_res_1mA_step()
 static void ctrl_current(int16_t current_meas_mA,
 		int16_t current_meas_accurate, int32_t voltage_meas_mV);
 static void ctrl_charge_current(uint32_t target_mA,
@@ -566,7 +568,8 @@ void ctrl_main_apply_reference(ctrl_mode_t mode, uint16_t reference_poti_count) 
 		ctrl_main_handle.voltage_reference_mV = CTRL_PARAM_IDLE_VOLTAGE_1A_mV;
 		break;
 	case CTRL_MODE_RESISTANCE_1mA:
-		ctrl_main_handle.voltage_reference_mV = CTRL_PARAM_IDLE_VOLTAGE_1mA_mV;
+		res_1mA_ref_mV = 0;
+		ctrl_main_handle.voltage_reference_mV = 0;
 		break;
 	case CTRL_MODE_ISOMETER:
 		ctrl_main_handle.voltage_iso_reference_V =
@@ -586,6 +589,25 @@ void ctrl_main_apply_reference(ctrl_mode_t mode, uint16_t reference_poti_count) 
 		break;
 	}
 
+}
+
+/**
+ * RESISTANCE_1mA outer loop, main context, once per statemachine tick: I-only
+ * on the unfiltered I_ISO current, moves the buck setpoint to ~1 mA. Starts
+ * from 0 mV (ctrl_main_apply_reference()). Saturates at VMAX for large DUTs.
+ * The ISR only reads the 32 bit setpoint, so the write is atomic.
+ */
+void ctrl_main_res_1mA_step(void) {
+	if (ctrl_main_handle.mode != CTRL_MODE_RESISTANCE_1mA
+			|| ext_range_settling(EXT_CH_I_ISO))
+		return;
+	res_1mA_ref_mV += CTRL_PARAM_RES_1mA_I_GAIN
+			* (CTRL_PARAM_RES_1mA_CURRENT_uA - adc_data.converted.i_iso_ext_uA);
+	if (res_1mA_ref_mV < 0)
+		res_1mA_ref_mV = 0;
+	else if (res_1mA_ref_mV > CTRL_PARAM_RES_1mA_VMAX_mV)
+		res_1mA_ref_mV = CTRL_PARAM_RES_1mA_VMAX_mV;
+	ctrl_main_handle.voltage_reference_mV = (uint32_t) res_1mA_ref_mV;
 }
 
 /*

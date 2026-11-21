@@ -49,6 +49,9 @@ void ext_range_on_frame(ADS131M04_handle *handle);
 /** @brief Last converted value of ch (ISR-safe, one aligned word). */
 int32_t ext_range_value(uint8_t ch);
 
+/** @brief Same as ext_range_value(), unrounded (e.g. nA resolution of I_ISO). */
+float ext_range_value_f(uint8_t ch);
+
 /** @brief Applies the mode's per-channel policy (mode_table.h). */
 void ext_range_apply_mode(statemachine_modes_t mode);
 
