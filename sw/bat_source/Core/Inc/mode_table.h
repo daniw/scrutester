@@ -22,6 +22,7 @@
 #include <stdint.h>
 #include "statemachine.h"
 #include "ctrl_main.h"
+#include "ext_range.h"
 
 /* aux_io_ctrl_mode_config[]'s former bit layout -- which relay/shunt GPIOs
  * aux_io_ctrl_set_config() drives high for a given mode. Shared between
@@ -81,6 +82,9 @@ typedef struct {
     uint8_t     enable_gpio; /* GPIO_CONV_CTRL_EN / GPIO_HV_CTRL_EN, 0 if unused */
     uint8_t     flags;       /* MODE_F_* bits, see above */
     uint32_t    adc_trigger; /* ADC_TRIGGER_HRTIM_{PRIM,SEK}, or ADC_TRIGGER_NONE */
+    /* Ext ADC range per channel (ext_range_ch_t order: V_TERM, I_OUT, V_SENS,
+     * I_ISO): EXT_RANGE_AUTO or a fixed range 0..3. Unlisted = range 0. */
+    uint8_t     ext_range[EXT_RANGE_CH_COUNT];
 } mode_descriptor_t;
 
 /**

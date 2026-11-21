@@ -535,6 +535,31 @@ ISR rate depends on the mode). Only displayed or printed readouts use
 `*_filt`; control, protection, charge decisions/latches and calibration use
 the unfiltered values.
 
+**Ext ADC ranges** (`ext_range.c`): the ADS131M04 PGA runs at gain 1/4/8/32
+per channel (ranges 0..3, labels e.g. V_TERM 1000/300/100/30 V, I_OUT 10 A/3 A/
+1 A/300 mA, V_SENS 5 V/1 V/500 mV/100 mV, I_ISO 10 mA/3 mA/1 mA/300 uA). The
+per-mode policy (AUTO or a fixed range per channel) is the `ext_range` field of
+`mode_table[]`, applied in `statemachine_entry_tail()` and
+`statemachine_switchtoIdle()` (default range 0; VOLTMETER V_TERM and AMPMETER
+I_OUT AUTO, RESISTANCE_1A I_OUT 2 + V_SENS AUTO, ISOMETER I_ISO 2, 60V/EMI
+V_TERM 2, CHARGE V_TERM 3). A range change is a WREG on the GAIN register
+sent inside the next DRDY frame (`ADS131M04_requestGain()`; the SPI bus is
+otherwise only used by those DMA frames). The gain change resets that channel's
+filter: for `EXT_RANGE_SETTLE_FRAMES` (3) frames after the WREG frame its value
+is held and the offset/gain switch to the new range's only on the first settled
+frame. The conversion (`(raw - offset) * gain` of the active range) runs in
+the SPI-complete ISR (`ext_range_on_frame()`) into `ext_range_value()`;
+`adc_convert_fast_data()` only copies. Raw counts stay in `adc_data.ext_adc_data`.
+Overrange = |raw| >= 95 % of 2^23 (also the clip codes), cleared by the next
+in-range settled frame. Auto-ranging (`ext_range_step()`, 50 Hz tick, before
+`protection_update()`): straight to range 0 at overrange, one step down at
+>= 95 % of full scale,
+one step up after 25 ticks below 90 % of the next range's label; no decision
+while settling. VOLTMETER/AMPMETER readout: the encoder selects AUTO / range
+0..3 (lock), the stopwatch ARMED/RUNNING suspends the auto-ranging. At G >= 8
+the inputs must stay below 1.5 V; there is no software guard beyond the
+overrange flag (bench).
+
 ### Interrupt Priorities (`irq_priority.h`)
 `HAL_Init()` sets `NVIC_PRIORITYGROUP_4` and `__NVIC_PRIO_BITS` is 4, so all
 four bits are preemption priority (range 0–15, no subpriority). Lower = more
@@ -570,7 +595,7 @@ reported via its error callback and the queue is kept. A failed DMA start is
 reported as an error the same way.
 
 ### SPI
-- **SPI3** (SCK/MISO/MOSI = PC10/11/12, CS=PA15 GPIO): ADS131M04 external ADC. DRDY_N interrupt on PD2; Sync/Reset on PD0. Every data frame is checked against its output CRC (CCITT); a bad frame keeps the old values and counts `crc_errors` (`printADC`).
+- **SPI3** (SCK/MISO/MOSI = PC10/11/12, CS=PA15 GPIO): ADS131M04 external ADC. DRDY_N interrupt on PD2; Sync/Reset on PD0. Every data frame is checked against its output CRC (CCITT); a bad frame keeps the old values and counts `crc_errors` (`printADC`). The GAIN register is written inside the data frames (see ext ADC ranges, §4).
 - **SPI4** (PE2–6): LCD display — real hardware SPI peripheral, DMA-driven for
   bulk transfers (`lcd.c`). Only SCK/MISO/MOSI (PE2/PE5/PE6) are the SPI4
   peripheral pins; PE3 (`DISPLAY.WR`, the D/C line) and PE4 (`DISPLAY.CS`) are
@@ -622,16 +647,19 @@ command). Data logging not yet wired up.
 ## 5. Configuration, Calibration and Protection
 
 ### Persistent config (`config_store.c`, `eeprom.c`)
-Versioned layout (PSVN 3) on the 256-byte I2C EEPROM: an 8-byte header
-(`psvn`), a 16-byte `hardware_data` block (serial number), a 96-byte
+Versioned layout (PSVN 4) on the 256-byte I2C EEPROM: an 8-byte header
+(`psvn`), a 16-byte `hardware_data` block (serial number), a 120-byte
 `calibration` block (ADC offset/gain trims, pack capacity, 1 A reference DAC
-code; append-only) and a 96-byte `gains` block (P/I of every `ctrl_pid_table`
-row), each with its own CRC32. A block is adopted only if its CRC checks out,
+code, ext ADC trim per channel and range `ext_cal[4][4]`; append-only) and an
+84-byte `gains` block (P/I of every `ctrl_pid_table` row), each with its own
+CRC32 (256 bytes used). `ext_cal` entries are `{int16 offset_uv, int16
+gain_trim}`: input-referred offset in uV, gain in 10 ppm relative to the nominal
+`ADC_EXT_*_GAIN` divided by the range's PGA gain. A block is adopted only if its CRC checks out,
 so a corrupt block falls back to defaults rather than leaving garbage in a live
 value. Loaded at boot before `adc_init()` and `ctrl_main_init()`.
 
-A 12-byte `soc` block (+ CRC) follows, appended without a PSVN bump (an old
-image fails its CRC -> not restored). It keeps the battery charge across a BMS
+A 12-byte `soc` block (+ CRC) follows (it moved with PSVN 4: an older image's
+block is not read, the saved charge is lost once). It keeps the battery charge across a BMS
 reset (storage SHUTDOWN, pack removed), which restarts PASSQ from 0 (= full):
 written only at power-off (`gpio_power_off()`) and before the storage SHUTDOWN,
 never periodically (EEPROM wear). On the first PASSQ read after boot,
@@ -640,7 +668,8 @@ the BMS kept counting -> offset = saved offset. End of charge clears it.
 
 On a PSVN upgrade the calibration (and serial number) is kept and all gains
 are reset to the table defaults; PSVN 2 (gains mixed into the calibration
-block) is converted field by field. A newer PSVN (downgrade) uses defaults and
+block) and PSVN 3 (one ext offset/gain pair per channel, copied to all four
+ranges of that channel as uV / trim) are converted field by field. A newer PSVN (downgrade) uses defaults and
 leaves the EEPROM untouched. Host test: `tools/test_config_store.sh`.
 
 ### Calibration (`calibration.c`)
@@ -651,7 +680,19 @@ offset 2048 = VREF/2), matching the ext ADC and a DMM; the schematic value
 (200 V/A) does not match the board (bench). ISOMETER itself uses the external
 ADC's `I_ISO`. Reachable from both
 the Settings > Calibration screen and the CLI (`zeroCal`, `gainCal`,
-`setOffset`, `setGain`). Persists immediately on each step.
+`setOffset`, `setGain`, `gainCalFill`). Persists immediately on each step.
+
+Ext values (V_TERM/I_OUT/I_ISO counterparts and V_SENS) are calibrated per
+range. `zeroCal` sweeps all four ranges (set range, wait for settling, average)
+and restores the previous policy. `gainCal` runs the channel AUTO, picks the
+range from the applied reference and refuses it outside 10..100 % of that
+range's label (`CALIBRATION_STATUS_RANGE`); only that range's gain trim is
+stored. The ranges not gain-calibrated in a run (Settings: since entering the
+channel; CLI: since the last `gainCalFill`/boot) are interpolated
+(`gainCalFill <ch> interp`, linear in log2(gain) between the calibrated
+neighbours, nearest when extrapolating) or kept (`skip`); the Settings screen
+asks when ESC leaves a channel with a partial run. `setOffset`/`setGain` take
+an optional ext range argument (default 0).
 
 ### Protection (`protection.c`)
 Polled once per state-machine tick. Classifies the four external NTC
@@ -661,7 +702,10 @@ mode, where it is meaningful. An open NTC (-50 °C table end) is an ERROR.
 Per-mode limits on |V_TERM|, |I_OUT| and I_ISO (external ADC,
 `PROTECTION_<mode>_MAX_*` in `protection_param.h`, debounced over
 `PROTECTION_LIMIT_DEBOUNCE_TICKS`) trip as `LIMIT_V`/`LIMIT_I` ERRORs, latched
-until OUT is released or the mode changes.
+until OUT is released or the mode changes. An overranged ext channel
+(`ext_range_is_over()`: fixed range or range 0) counts as over its limit; on an
+AUTO channel above range 0 the overrange only switches down. `PROTECTION_ISO_MAX_uA`
+is 1300, below the I_ISO range 2 full scale (1.5 mA).
 
 An ERROR-level fault forces the converter output off from `statemachine_step()`
 and shows a red banner in the mode screen footer (cleared on the next start).
@@ -712,7 +756,8 @@ and CHARGE is not auto-entered. `EXT_ADC_DEBUG` prints the values per channel.
 | `protection.c` | OVP/OCP and temperature supervision |
 | `config_store.c` | Versioned, CRC'd EEPROM configuration store |
 | `eeprom.c` | ZD24C02B I2C EEPROM driver |
-| `calibration.c` | Per-channel offset/gain calibration |
+| `calibration.c` | Per-channel offset/gain calibration (ext ADC per range) |
+| `ext_range.c` | Ext ADC PGA ranges: per-mode policy, auto-ranging, settling, conversion in the SPI ISR |
 | `event.c` | 64-entry event queue |
 | `timer.c` | Software millisecond timers on TIM2 |
 | `list.c` | Fixed-pool list used by `timer.c` |
@@ -720,7 +765,7 @@ and CHARGE is not auto-entered. `EXT_ADC_DEBUG` prints the values per channel.
 | `fault.c` | `fault_halt()`: fault handlers and `Error_Handler` switch the power stage off and print the fault |
 | `watchdog.c` | Independent watchdog (IWDG), register-level; started last in `main()`, kicked once per main-loop iteration |
 | `bq76905.c` | BMS driver (I2C, voltage/current/temp, balancing, SoC) |
-| `ads131m04.c` | External 4-ch ADC driver (SPI, CRC, gain config) |
+| `ads131m04.c` | External 4-ch ADC driver (SPI, CRC, gain config, runtime GAIN write in the DRDY frame) |
 | `hrtim.c` | HRTIM init, frequency/duty helpers, SEK short for AMPMETER |
 | `dac.c` | DAC reference output, 1 Hz square wave for milliohm mode |
 | `temp_conv.c` | NTC resistance → temperature conversion |
@@ -753,8 +798,8 @@ Three host tests compile a HAL-free module with host gcc (stub headers in `tools
   ramp, phase stepper, deep-discharge recovery start.
 - **`tools/test_vout_region.sh`** — `vout_region.c`: region choice, duty
   model, reachable PI limits, burst plan, three-tick region transition.
-- **`tools/test_config_store.sh`** — `config_store.c`: PSVN 2 conversion,
-  same-PSVN load, upgrade, downgrade and blank EEPROM.
+- **`tools/test_config_store.sh`** — `config_store.c`: PSVN 2 and 3 conversion,
+  same-PSVN load, downgrade and blank EEPROM.
 
 The automated compile check is
 **`sw/bat_source/tools/check.sh`**, which syntax-compiles every

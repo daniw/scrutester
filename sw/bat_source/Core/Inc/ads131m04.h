@@ -185,6 +185,13 @@ typedef struct{
     int32_t channelData[4];
     uint32_t crc_errors;   // frames dropped on CRC mismatch
     uint8_t selftest_ok;   // boot self-test passed (ADS131M04_selftest())
+    uint8_t frame_ok;      // last frame passed the CRC check
+    // Runtime GAIN write (ADS131M04_requestGain()): main -> DRDY ISR.
+    volatile uint16_t gain_req;      // requested GAIN register value
+    volatile uint8_t gain_req_flag;  // written last, cleared by the ISR
+    // DRDY ISR -> SPI-complete ISR: the frame just read carried a WREG.
+    uint16_t gain_sent;              // GAIN value carried by that frame
+    volatile uint8_t gain_sent_flag; // cleared by the consumer
 } ADS131M04_handle;
 
 
@@ -245,6 +252,16 @@ void ADS131M04_init(ADS131M04_handle* handle, SPI_HandleTypeDef* _hspi, GPIO_Typ
      * @param gain Gain value
      */
     void ADS131M04_setGain(ADS131M04_handle* handle, uint8_t channel, uint8_t gain);
+
+    /**
+     * @brief Requests a new GAIN register value while the DRDY frames run.
+     *
+     * Main context only. The next DRDY frame carries it as WREG in its
+     * command word (the SPI bus is only used by those frames after init).
+     * handle->gain_sent_flag/gain_sent report the frame that carried it.
+     * @param gain_reg GAIN register value, PGAGAINn at bits [4n+2:4n].
+     */
+    void ADS131M04_requestGain(ADS131M04_handle* handle, uint16_t gain_reg);
 
     /**
      * @brief Sets the configuration for the clock register.

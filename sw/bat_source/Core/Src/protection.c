@@ -13,6 +13,7 @@
 #include "adc.h"
 #include "bq76905.h"
 #include "ads131m04.h"
+#include "ext_range.h"
 #include "main.h"
 #include <stdlib.h>
 
@@ -122,9 +123,14 @@ static uint16_t protection_check_limits(statemachine_modes_t mode) {
 	const protection_limit_t *l = &protection_limits[mode];
 	int32_t v = labs(adc_data.converted.v_term_ext_mv);
 	int32_t i = labs(adc_data.converted.i_out_ext_mA);
-	uint8_t over_v = l->v_max_mV && v > l->v_max_mV;
-	uint8_t over_i = (l->i_max_mA && i > l->i_max_mA)
-			|| (l->iso_max_uA && adc_data.converted.i_iso_ext_uA > l->iso_max_uA);
+	// An overranged channel counts as over its limit (ext_range_is_over()).
+	uint8_t over_v = l->v_max_mV
+			&& (v > l->v_max_mV || ext_range_is_over(EXT_CH_V_TERM));
+	uint8_t over_i = (l->i_max_mA
+			&& (i > l->i_max_mA || ext_range_is_over(EXT_CH_I_OUT)))
+			|| (l->iso_max_uA
+					&& (adc_data.converted.i_iso_ext_uA > l->iso_max_uA
+							|| ext_range_is_over(EXT_CH_I_ISO)));
 
 	if (protection_debounce(&protection_limit_ticks_v, over_v))
 		protection_limit_latch |= PROTECTION_SRC_LIMIT_V;

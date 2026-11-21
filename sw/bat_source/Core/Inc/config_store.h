@@ -16,11 +16,11 @@
 
 #include <stdint.h>
 
-#define CONFIG_STORE_PSVN 3 // Version of the persistent storage layout
+#define CONFIG_STORE_PSVN 4 // Version of the persistent storage layout
 
 #define CONFIG_STORE_HARDWARE_DATA_SIZE 16
-#define CONFIG_STORE_CALIBRATION_SIZE   96  // append-only
-#define CONFIG_STORE_GAINS_SIZE         96
+#define CONFIG_STORE_CALIBRATION_SIZE   120 // append-only (PSVN 4: was 96)
+#define CONFIG_STORE_GAINS_SIZE         84  // PSVN 4: was 96, gains_t is 80
 #define CONFIG_STORE_SOC_SIZE           12
 #define ENABLE_CALIBRATION
 
@@ -36,6 +36,17 @@ typedef struct
 } hardware_data_t;
 
 /**
+ * Ext ADC trim of one channel at one range, relative to nominal:
+ * offset_uv is the input-referred offset (counts = uV * G * 2^23 / 1.2e6),
+ * gain_trim is in units of 10 ppm (gain/count = nominal / G * (1 + trim*1e-5)).
+ */
+typedef struct
+{
+	int16_t offset_uv;
+	int16_t gain_trim;
+} ext_range_cal_t;
+
+/**
  * Field calibration data: ADC channel offset/gain trims for the
  * channels with known calibration needs (V_TERM, I_OUT, I_ISO - see
  * architecture.md known issue #5). Units and scaling match what's fed
@@ -48,11 +59,14 @@ typedef struct
  * offset is always in raw ADC counts (same convention as the
  * pre-existing three fields), subtracted before gain is applied.
  *
- * v_term_ext/i_out_ext/i_iso_ext trim the external ADS131M04's
- * counterparts of v_term/i_out/i_iso. They have no channel of their
- * own in calibration.c - calibrating V_TERM/I_OUT/I_ISO samples and
- * sets these in the same pass, since both readings come from the same
- * physical measurement at the same moment.
+ * ext_cal trims the external ADS131M04 per channel and PGA range (see
+ * ext_range.h). V_TERM/I_OUT/I_ISO have no ext channel of their own in
+ * calibration.c - calibrating them sets the ext trim in the same pass, since
+ * both readings come from the same physical measurement.
+ *
+ * PSVN 4 broke the append-only rule once: the four ext offset/gain pairs
+ * (32 B) were removed and ext_cal added, because every ext range needs its own
+ * offset and gain. Migration from PSVN 2/3 is in config_store.c.
  */
 typedef struct
 {
@@ -63,19 +77,10 @@ typedef struct
 	uint16_t i_iso_offset_ua;
 	float    i_iso_gain;
 
-	int32_t  v_sens_ext_offset;
-	float    v_sens_ext_gain;
 	uint16_t v_out_offset;
 	float    v_out_gain;
 	uint16_t v_hv_offset;
 	float    v_hv_gain;
-
-	int32_t  v_term_ext_offset;
-	float    v_term_ext_gain;
-	int32_t  i_out_ext_offset;
-	float    i_out_ext_gain;
-	int32_t  i_iso_ext_offset;
-	float    i_iso_ext_gain;
 
 	// Rated pack capacity in mA-seconds - see CTRL_PARAM_BATTERY_CAPACITY_mAs.
 	uint32_t battery_capacity_mAs;
@@ -94,6 +99,9 @@ typedef struct
 	// change for why that matters.
 	uint16_t v_in_offset_mv;
 	float    v_in_gain;
+
+	// Ext ADC trim [ADS131M04 channel: V_TERM, I_OUT, V_SENS, I_ISO][range 0..3].
+	ext_range_cal_t ext_cal[4][4];
 } calibration_t;
 
 /**
@@ -154,7 +162,8 @@ typedef struct
 	uint8_t gains_reserved[CONFIG_STORE_GAINS_SIZE - sizeof(gains_t)];
 	uint32_t gains_crc;
 
-	// Appended after PSVN 3 without a bump: old images fail the CRC -> invalid.
+	// Behind gains since PSVN 4 (the blocks above were resized): an older
+	// image's soc block is not read, the saved charge is lost once.
 	soc_t soc;
 	uint32_t soc_crc;
 } config_store_t;

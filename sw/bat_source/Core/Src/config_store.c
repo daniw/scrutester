@@ -68,6 +68,40 @@ typedef struct
 
 _Static_assert(sizeof(calibration_v2_t) <= CONFIG_STORE_V2_CALIBRATION_SIZE, "calibration_v2_t too big");
 
+// PSVN 3 calibration block (before the per-range ext trim), read for migration only.
+#define CONFIG_STORE_V3_PSVN 3
+#define CONFIG_STORE_V3_CALIBRATION_SIZE 96
+typedef struct
+{
+	uint16_t v_term_offset_mv;
+	float    v_term_gain;
+	uint16_t i_out_offset_ma;
+	float    i_out_gain;
+	uint16_t i_iso_offset_ua;
+	float    i_iso_gain;
+
+	int32_t  v_sens_ext_offset;
+	float    v_sens_ext_gain;
+	uint16_t v_out_offset;
+	float    v_out_gain;
+	uint16_t v_hv_offset;
+	float    v_hv_gain;
+
+	int32_t  v_term_ext_offset;
+	float    v_term_ext_gain;
+	int32_t  i_out_ext_offset;
+	float    i_out_ext_gain;
+	int32_t  i_iso_ext_offset;
+	float    i_iso_ext_gain;
+
+	uint32_t battery_capacity_mAs;
+	uint16_t i_1a_ref_dac_value;
+	uint16_t v_in_offset_mv;
+	float    v_in_gain;
+} calibration_v3_t;
+
+_Static_assert(sizeof(calibration_v3_t) <= CONFIG_STORE_V3_CALIBRATION_SIZE, "calibration_v3_t too big");
+
 typedef enum
 {
 	CONFIG_LOAD_OK,       // same PSVN
@@ -128,14 +162,7 @@ static void config_store_setDefaults(void)
 	config_store.calibration.v_hv_offset   = ADC_VHV_OFFSET_MV;
 	config_store.calibration.v_hv_gain     = ADC_VHV_GAIN_MV;
 
-	config_store.calibration.v_sens_ext_offset = 0;
-	config_store.calibration.v_sens_ext_gain   = ADC_EXT_VSENS_GAIN_UV;
-	config_store.calibration.v_term_ext_offset = 0;
-	config_store.calibration.v_term_ext_gain   = ADC_EXT_VTERM_GAIN_MV;
-	config_store.calibration.i_out_ext_offset  = 0;
-	config_store.calibration.i_out_ext_gain    = ADC_EXT_IOUT_GAIN_mA;
-	config_store.calibration.i_iso_ext_offset  = 0;
-	config_store.calibration.i_iso_ext_gain    = ADC_EXT_IISO_GAIN_UA;
+	// ext_cal stays zero: nominal gain, no offset.
 
 	// ctrl_pid_table (ctrl_main.c) is the single source of truth for PID
 	// defaults: every tunable loop has exactly one row there, so looping
@@ -153,11 +180,94 @@ static void config_store_setDefaults(void)
 }
 
 /**
+ * Rounds to the nearest integer (half away from zero) and clamps to int16.
+ */
+static int16_t config_store_to_i16(float x)
+{
+	x += (x < 0.0f) ? -0.5f : 0.5f;
+	if (x > 32767.0f)
+		return 32767;
+	if (x < -32768.0f)
+		return -32768;
+	return (int16_t) x;
+}
+
+/**
+ * Converts the ext offset/gain of the PSVN 2/3 layout (gain 1: raw counts,
+ * unit per count) to the per-range trim; the gain 1 value is copied to all
+ * four ranges (offset_uv is input-referred, so it is the same for all).
+ * @param cal The four ranges of one channel.
+ * @param offset Offset in raw counts at gain 1.
+ * @param gain_per_count Gain in unit per count at gain 1.
+ * @param nominal Nominal gain per count at gain 1.
+ */
+static void config_store_migrate_ext(ext_range_cal_t cal[4], int32_t offset, float gain_per_count, float nominal)
+{
+	ext_range_cal_t k;
+
+	k.offset_uv = config_store_to_i16((float) offset * (float) ADC_EXT_VREF_UV / (float) ADC_EXT_FS_COUNTS);
+	k.gain_trim = gain_per_count > 0.0f ? config_store_to_i16((gain_per_count / nominal - 1.0f) * 1e5f) : 0;
+	for (int r = 0; r < 4; r++)
+		cal[r] = k;
+}
+
+/**
+ * Reads the calibration block of a PSVN 2/3 image into c.
+ * @return 0 on success, -1 on a CRC mismatch (c untouched).
+ */
+static int config_store_migrate_calibration(const config_store_t *img, uint8_t psvn, calibration_t *c)
+{
+	const uint8_t *raw = (const uint8_t *) img + CONFIG_STORE_CALIBRATION_ADDR;
+	uint16_t size = (psvn == CONFIG_STORE_V2_PSVN) ? CONFIG_STORE_V2_CALIBRATION_SIZE : CONFIG_STORE_V3_CALIBRATION_SIZE;
+	calibration_v3_t old;
+	uint32_t crc;
+
+	memcpy(&crc, raw + size, sizeof(crc));
+	if (config_store_crc32b(raw, size) != crc)
+		return -1;
+
+	if (psvn == CONFIG_STORE_V2_PSVN)
+	{
+		// PSVN 2 is PSVN 3 with gains[16] inserted before battery_capacity_mAs.
+		calibration_v2_t v2;
+		memcpy(&v2, raw, sizeof(v2));
+		memcpy(&old, &v2, offsetof(calibration_v3_t, battery_capacity_mAs));
+		memcpy(&old.battery_capacity_mAs, &v2.battery_capacity_mAs,
+				sizeof(old) - offsetof(calibration_v3_t, battery_capacity_mAs));
+	}
+	else
+	{
+		memcpy(&old, raw, sizeof(old));
+	}
+
+	c->v_term_offset_mv = old.v_term_offset_mv;
+	c->v_term_gain = old.v_term_gain;
+	c->i_out_offset_ma = old.i_out_offset_ma;
+	c->i_out_gain = old.i_out_gain;
+	c->i_iso_offset_ua = old.i_iso_offset_ua;
+	c->i_iso_gain = old.i_iso_gain;
+	c->v_out_offset = old.v_out_offset;
+	c->v_out_gain = old.v_out_gain;
+	c->v_hv_offset = old.v_hv_offset;
+	c->v_hv_gain = old.v_hv_gain;
+	c->battery_capacity_mAs = old.battery_capacity_mAs;
+	c->i_1a_ref_dac_value = old.i_1a_ref_dac_value;
+	c->v_in_offset_mv = old.v_in_offset_mv;
+	c->v_in_gain = old.v_in_gain;
+	config_store_migrate_ext(c->ext_cal[0], old.v_term_ext_offset, old.v_term_ext_gain, ADC_EXT_VTERM_GAIN_MV);
+	config_store_migrate_ext(c->ext_cal[1], old.i_out_ext_offset, old.i_out_ext_gain, ADC_EXT_IOUT_GAIN_mA);
+	config_store_migrate_ext(c->ext_cal[2], old.v_sens_ext_offset, old.v_sens_ext_gain, ADC_EXT_VSENS_GAIN_UV);
+	config_store_migrate_ext(c->ext_cal[3], old.i_iso_ext_offset, old.i_iso_ext_gain, ADC_EXT_IISO_GAIN_UA);
+	return 0;
+}
+
+/**
  * Adopts the stored image img into cfg, which already holds defaults.
  * hardware_data and calibration are kept if their CRC is valid, gains
  * are only adopted for the current PSVN (otherwise they stay default).
  * The soc block is adopted if its CRC is valid, no error otherwise.
- * A PSVN 2 image is converted from the old mixed calibration layout.
+ * A PSVN 2 or 3 image is converted from the old calibration layout (the
+ * soc block moved with PSVN 4 and is not read).
  * @param result set to a negative code on a CRC mismatch (-3 hardware,
  *        -4 calibration, -5 gains), left alone otherwise.
  * @return what was found, see config_load_t.
@@ -181,41 +291,9 @@ static config_load_t config_store_parse(const config_store_t *img, config_store_
 		*result = -3;
 	}
 
-	if (psvn == CONFIG_STORE_V2_PSVN)
+	if (psvn <= CONFIG_STORE_V3_PSVN)
 	{
-		const uint8_t *raw = (const uint8_t *) img + CONFIG_STORE_CALIBRATION_ADDR;
-		uint32_t crc;
-		calibration_v2_t old;
-		calibration_t *c = &cfg->calibration;
-
-		memcpy(&crc, raw + CONFIG_STORE_V2_CALIBRATION_SIZE, sizeof(crc));
-		if (config_store_crc32b(raw, CONFIG_STORE_V2_CALIBRATION_SIZE) == crc)
-		{
-			memcpy(&old, raw, sizeof(old));
-			c->v_term_offset_mv = old.v_term_offset_mv;
-			c->v_term_gain = old.v_term_gain;
-			c->i_out_offset_ma = old.i_out_offset_ma;
-			c->i_out_gain = old.i_out_gain;
-			c->i_iso_offset_ua = old.i_iso_offset_ua;
-			c->i_iso_gain = old.i_iso_gain;
-			c->v_sens_ext_offset = old.v_sens_ext_offset;
-			c->v_sens_ext_gain = old.v_sens_ext_gain;
-			c->v_out_offset = old.v_out_offset;
-			c->v_out_gain = old.v_out_gain;
-			c->v_hv_offset = old.v_hv_offset;
-			c->v_hv_gain = old.v_hv_gain;
-			c->v_term_ext_offset = old.v_term_ext_offset;
-			c->v_term_ext_gain = old.v_term_ext_gain;
-			c->i_out_ext_offset = old.i_out_ext_offset;
-			c->i_out_ext_gain = old.i_out_ext_gain;
-			c->i_iso_ext_offset = old.i_iso_ext_offset;
-			c->i_iso_ext_gain = old.i_iso_ext_gain;
-			c->battery_capacity_mAs = old.battery_capacity_mAs;
-			c->i_1a_ref_dac_value = old.i_1a_ref_dac_value;
-			c->v_in_offset_mv = old.v_in_offset_mv;
-			c->v_in_gain = old.v_in_gain;
-		}
-		else
+		if (config_store_migrate_calibration(img, psvn, &cfg->calibration) != 0)
 		{
 			printf("EEPROM: calibration CRC mismatch, using defaults\r\n");
 			*result = -4;
@@ -232,9 +310,6 @@ static config_load_t config_store_parse(const config_store_t *img, config_store_
 		printf("EEPROM: calibration CRC mismatch, using defaults\r\n");
 		*result = -4;
 	}
-
-	if (psvn != CONFIG_STORE_PSVN)
-		return CONFIG_LOAD_MIGRATED;
 
 	if (config_store_crc32b((const uint8_t *) &img->gains, CONFIG_STORE_GAINS_SIZE) == img->gains_crc)
 	{

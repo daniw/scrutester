@@ -23,6 +23,7 @@
 #include "aux_io_ctrl.h"
 #include "ui_ctrl.h"
 #include "config_store.h"
+#include "ext_range.h"
 #include "icon_store.h"
 #include "version.h"
 #include "protection.h"
@@ -352,6 +353,8 @@ static void update_emi(void) {
 
 static int16_t passive_readout_x;
 static int16_t passive_readout_y;
+// Range label state last drawn (0xFF = redraw), see draw_range_label().
+static uint8_t passive_range_key;
 
 static void enter_passive_readout(statemachine_modes_t mode, const char *unit) {
 	const menu_entry_t *entry = menu_entry_for_mode(mode);
@@ -367,6 +370,7 @@ static void enter_passive_readout(statemachine_modes_t mode, const char *unit) {
 	draw_footer("ESC: Back",
 			mode == STATEMACHINE_MODE_VOLTMETER ? "OK: Stopwatch" : 0);
 
+	passive_range_key = 0xFF;
 	passive_readout_x = (LCD_WIDTH - total_w) / 2;
 	passive_readout_y = STATUS_H + ((FOOTER_Y - STATUS_H) - value_h) / 2;
 
@@ -375,11 +379,39 @@ static void enter_passive_readout(statemachine_modes_t mode, const char *unit) {
 			(char*) unit, FONT_BIG, TEXT_PRIMARY, C_BLACK);
 }
 
-static void update_passive_readout(int32_t value_x100) {
-	snprintf(text, sizeof(text), "%3d.%02d", (int) (value_x100 / 100),
-			(int) ((value_x100 < 0 ? -value_x100 : value_x100) % 100));
+/**
+ * @brief Range label under the readout: "AUTO 100 V" or "HOLD 100 V", red
+ * on overrange. Redrawn on change only.
+ * @param ch Ext channel (ext_range_ch_t).
+ */
+static void draw_range_label(uint8_t ch) {
+	uint8_t over = ext_range_is_over(ch);
+	uint8_t key = (uint8_t) (ext_range_is_auto(ch) | ext_range_active(ch) << 1 | over << 3);
+
+	if (key == passive_range_key)
+		return;
+	passive_range_key = key;
+	snprintf(text, sizeof(text), "%s %-6s", ext_range_is_auto(ch) ? "AUTO" : "HOLD",
+			ext_range_label(ch, ext_range_active(ch)));
+	LCD_PutStr(passive_readout_x,
+			passive_readout_y + UG_GetFontHeight(FONT_HUGE) + 6, text, FONT_SMALL,
+			over ? C_RED : TEXT_SECONDARY, C_BLACK);
+}
+
+/**
+ * @brief Passive readout value (OL on overrange) and range label.
+ * @param value_x100 Value in 0.01 of the display unit.
+ * @param ch Ext channel (ext_range_ch_t) it was measured on.
+ */
+static void update_passive_readout(int32_t value_x100, uint8_t ch) {
+	if (ext_range_is_over(ch))
+		snprintf(text, sizeof(text), "    OL");
+	else
+		snprintf(text, sizeof(text), "%3d.%02d", (int) (value_x100 / 100),
+				(int) ((value_x100 < 0 ? -value_x100 : value_x100) % 100));
 	LCD_PutStr(passive_readout_x, passive_readout_y, text, FONT_HUGE, TEXT_PRIMARY,
 	C_BLACK);
+	draw_range_label(ch);
 }
 
 /* ---------------------------------------------------------------------- */
@@ -785,10 +817,10 @@ void display_update_mode(statemachine_modes_t mode, uint8_t output_active) {
 		update_isometer(output_active);
 		break;
 	case STATEMACHINE_MODE_VOLTMETER:
-		update_passive_readout(adc_data.converted.v_term_ext_mv_filt / 10);
+		update_passive_readout(adc_data.converted.v_term_ext_mv_filt / 10, EXT_CH_V_TERM);
 		break;
 	case STATEMACHINE_MODE_AMPMETER:
-		update_passive_readout(adc_data.converted.i_out_ext_mA_filt / 10);
+		update_passive_readout(adc_data.converted.i_out_ext_mA_filt / 10, EXT_CH_I_OUT);
 		break;
 	case STATEMACHINE_MODE_CHARGE:
 		update_charge(output_active);
@@ -1139,6 +1171,11 @@ static void draw_calibration_live(calibration_channel_t ch, int16_t y) {
 		snprintf(text, sizeof(text), "                        ");
 	}
 	LCD_PutStr(16, y + 16, text, FONT_SMALL, TEXT_PRIMARY, C_BLACK);
+
+	int8_t e = calibration_ext_index(ch);
+	snprintf(text, sizeof(text), e >= 0 ? "Range: %-6s       " : "                        ",
+			e >= 0 ? ext_range_label((uint8_t) e, ext_range_active((uint8_t) e)) : "");
+	LCD_PutStr(16, y + 32, text, FONT_SMALL, TEXT_PRIMARY, C_BLACK);
 }
 
 void display_calibration_enter(calibration_channel_t ch, uint8_t ui_state) {
@@ -1175,6 +1212,45 @@ void display_calibration_enter(calibration_channel_t ch, uint8_t ui_state) {
 		LCD_PutStr(16, STATUS_H + 28, "Check reference value & retry",
 		FONT_TINY, TEXT_SECONDARY, C_BLACK);
 		draw_footer("ESC: Skip", "OK: Retry");
+		break;
+	case 4:
+		snprintf(text, sizeof(text), "Calibration: %s", calibration_channel_name(ch));
+		draw_status_bar(text, C_SILVER);
+		LCD_PutStr(16, STATUS_H + 8, "Interpolate skipped", FONT_SMALL,
+		TEXT_PRIMARY, C_BLACK);
+		LCD_PutStr(16, STATUS_H + 28, "ranges?", FONT_SMALL, TEXT_PRIMARY,
+		C_BLACK);
+		draw_footer("ESC: Keep", "OK: Interpolate");
+		break;
+	case 5: { // reference outside 10..100 % of the active range
+		int8_t e = calibration_ext_index(ch);
+
+		snprintf(text, sizeof(text), "Calibration: %s", calibration_channel_name(ch));
+		draw_status_bar(text, C_SILVER);
+		LCD_PutStr(16, STATUS_H + 8, "Reference out of range!", FONT_SMALL,
+		C_RED, C_BLACK);
+		LCD_PutStr(16, STATUS_H + 28, "Use 10..100 % of a range:", FONT_TINY,
+		TEXT_SECONDARY, C_BLACK);
+		if (e >= 0) {
+			snprintf(text, sizeof(text), "%s, %s, %s, %s",
+					ext_range_label((uint8_t) e, 0), ext_range_label((uint8_t) e, 1),
+					ext_range_label((uint8_t) e, 2), ext_range_label((uint8_t) e, 3));
+			LCD_PutStr(16, STATUS_H + 40, text, FONT_TINY, TEXT_SECONDARY, C_BLACK);
+		}
+		draw_footer("ESC: Skip", "OK: Retry");
+		break;
+	}
+	case 6: // gain stored, next range
+		snprintf(text, sizeof(text), "Calibration: %s", calibration_channel_name(ch));
+		draw_status_bar(text, C_SILVER);
+		LCD_PutStr(16, STATUS_H + 8, "Apply known reference,", FONT_SMALL,
+		TEXT_PRIMARY, C_BLACK);
+		LCD_PutStr(16, STATUS_H + 28, "dial in its value:", FONT_SMALL,
+		TEXT_PRIMARY, C_BLACK);
+		draw_footer("ESC: Done", "OK: Set gain");
+		snprintf(text, sizeof(text), "Gain stored, ranges done: %d/%d",
+				__builtin_popcount(calibration_gain_ranges_done(ch)), EXT_RANGE_COUNT);
+		LCD_PutStr(16, STATUS_H + 140, text, FONT_TINY, C_GREEN, C_BLACK);
 		break;
 	default:
 		break;

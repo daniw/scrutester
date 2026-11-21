@@ -36,6 +36,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
         .enable_gpio = GPIO_CONV_CTRL_EN,
         .flags       = MODE_F_LED_OUT_ON | MODE_F_OUTPUT_ON_ZERO,
         .adc_trigger = ADC_TRIGGER_HRTIM_FIXED,
+        .ext_range   = { [EXT_CH_V_TERM] = 2 }, /* G8, FS 150 V */
     },
 
     /* Same shape as 60V_OUT -- hold-OUT-to-enable, output_on forced to 0.
@@ -59,6 +60,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
                      | MODE_F_AUTOSTART_CTRL | MODE_F_DAC_SQWAVE
 					 | MODE_F_OUTPUT_ON_ONE,
         .adc_trigger = ADC_TRIGGER_HRTIM_FIXED, /* as 10A_OUT */
+        .ext_range   = { [EXT_CH_I_OUT] = 2, [EXT_CH_V_SENS] = EXT_RANGE_AUTO },
     },
 
     /* Auto-starts like RESISTANCE_1A, but no DAC pulse/sense LED. Same
@@ -87,6 +89,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
         .enable_gpio = GPIO_HV_CTRL_EN,
         .flags       = MODE_F_LED_OUT_ON | MODE_F_OUTPUT_ON_ZERO,
         .adc_trigger = ADC_TRIGGER_HRTIM_HV,
+        .ext_range   = { [EXT_CH_I_ISO] = 2 }, /* G8, FS 1.5 mA */
     },
 
     /* Passive readout, no control loop, output_on left untouched. */
@@ -96,6 +99,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
         .enable_gpio = 0,
         .flags       = MODE_F_LED_OUT_ON,
         .adc_trigger = ADC_TRIGGER_NONE,
+        .ext_range   = { [EXT_CH_V_TERM] = EXT_RANGE_AUTO },
     },
 
     /* Entry is entirely special-cased in statemachine_switchfromIdle()
@@ -139,6 +143,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
         .enable_gpio = GPIO_CONV_CTRL_EN,
         .flags       = 0,
         .adc_trigger = ADC_TRIGGER_HRTIM_SEK,
+        .ext_range   = { [EXT_CH_V_TERM] = 3 }, /* G32, FS 37.5 V */
     },
 
     /* No control loop (CTRL_MODE_OFF); entry additionally requires the
@@ -154,6 +159,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
         .enable_gpio = GPIO_CONV_CTRL_EN,
         .flags       = MODE_F_LED_OUT_ON | MODE_F_SEK_FORCE_SHORT,
         .adc_trigger = ADC_TRIGGER_NONE,
+        .ext_range   = { [EXT_CH_I_OUT] = EXT_RANGE_AUTO },
     },
 
     /* EMI test: both converters switching, no external load. Entry is table
@@ -170,6 +176,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
         .enable_gpio = GPIO_CONV_CTRL_EN,
         .flags       = MODE_F_LED_OUT_ON | MODE_F_OUTPUT_ON_ZERO,
         .adc_trigger = ADC_TRIGGER_HRTIM_FIXED,
+        .ext_range   = { [EXT_CH_V_TERM] = 2 }, /* as 60V_OUT */
     },
 
     /* Manual stopwatch: nothing driven, relays as IDLE. */

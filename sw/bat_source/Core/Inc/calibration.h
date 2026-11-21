@@ -17,6 +17,12 @@
  *      offset).
  * Both steps persist to the EEPROM immediately (config_store_store()),
  * no separate save step.
+ *
+ * Ext ADC (V_TERM/I_OUT/I_ISO counterparts, V_SENS): offset and gain are
+ * kept per PGA range (ext_range.h). Zero sweeps all four ranges; gain is
+ * set for the one range the reference falls into (channel auto-ranged,
+ * reference 10..100 % of the range label). Ranges not gain-calibrated in
+ * a run can be interpolated from the others (calibration_gain_fill()).
  */
 
 #ifndef SRC_CALIBRATION_H_
@@ -48,6 +54,8 @@ typedef enum
 {
 	CALIBRATION_STATUS_OK = 0,
 	CALIBRATION_STATUS_ERR,
+	/** Ext channel: reference outside 10..100 % of the active range. */
+	CALIBRATION_STATUS_RANGE,
 } calibration_status_t;
 
 const char *calibration_channel_name(calibration_channel_t ch);
@@ -88,7 +96,8 @@ int32_t calibration_peek_raw(calibration_channel_t ch);
 int32_t calibration_peek_converted(calibration_channel_t ch);
 
 /** Samples raw ADC counts and stores them as the channel's offset,
- *  then persists to EEPROM. */
+ *  then persists to EEPROM. An ext counterpart (and V_SENS) is zeroed
+ *  at all four ranges; the previous ranges/policy are restored. */
 void calibration_zero(calibration_channel_t ch);
 
 /** Samples raw ADC counts, computes gain = reference_value / (raw -
@@ -101,13 +110,25 @@ void calibration_zero(calibration_channel_t ch);
  *  bound. */
 calibration_status_t calibration_set_gain(calibration_channel_t ch, float reference_value);
 
+/** Starts a gain-calibration run of ch (forgets the ranges done). */
+void calibration_gain_run_start(calibration_channel_t ch);
+
+/** Bit mask (bit = range 0..3) of the ranges gain-calibrated in this run. */
+uint8_t calibration_gain_ranges_done(calibration_channel_t ch);
+
+/** Ends the run: interpolates the trim of the ranges not calibrated in it
+ *  (linear in log2(gain) between the calibrated ones, nearest when
+ *  extrapolating) or keeps them (interpolate = 0), then persists. */
+void calibration_gain_fill(calibration_channel_t ch, uint8_t interpolate);
+
 /** Directly stores a caller-supplied offset (raw ADC counts) for ch,
  *  skipping the ADC sampling calibration_zero() does, then persists to
  *  EEPROM. raw_ext_offset additionally sets the ext-ADC counterpart's
  *  offset (see calibration_has_ext()) when non-NULL; pass NULL to leave
  *  it untouched, which is also the correct/only choice for channels
- *  without an ext counterpart. */
-void calibration_set_offset_raw(calibration_channel_t ch, int32_t raw_offset, const int32_t *raw_ext_offset);
+ *  without an ext counterpart. Ext values are raw counts at `range`
+ *  (0..3); for V_SENS raw_offset itself is the ext value. */
+void calibration_set_offset_raw(calibration_channel_t ch, int32_t raw_offset, const int32_t *raw_ext_offset, uint8_t range);
 
 /** Directly stores a caller-supplied gain for ch, skipping the ADC
  *  sampling calibration_set_gain() does, then persists to EEPROM.
@@ -119,14 +140,20 @@ void calibration_set_offset_raw(calibration_channel_t ch, int32_t raw_offset, co
  *  the same zero/non-finite/magnitude validation as calibration_set_gain() --
  *  see calibration.c. Returns CALIBRATION_STATUS_ERR, leaving both
  *  adc_data and config_store untouched and skipping the EEPROM write,
- *  if gain or (when supplied) *ext_gain fails that check. */
-calibration_status_t calibration_set_gain_raw(calibration_channel_t ch, float gain, const float *ext_gain);
+ *  if gain or (when supplied) *ext_gain fails that check. *ext_gain is
+ *  the ext gain in unit per count at `range` (0..3); for V_SENS gain
+ *  itself is the ext value. */
+calibration_status_t calibration_set_gain_raw(calibration_channel_t ch, float gain, const float *ext_gain, uint8_t range);
 
 /** True for V_TERM/I_OUT/I_ISO: channels that have an external-ADC
  *  (ADS131M04) counterpart which calibration_zero()/calibration_set_gain()
  *  calibrate automatically alongside the internal channel, since both
  *  measure the same physical quantity at the same moment. */
 uint8_t calibration_has_ext(calibration_channel_t ch);
+
+/** Ext ADC channel (ext_range_ch_t) of ch, -1 if none. V_TERM/I_OUT/I_ISO
+ *  have a counterpart, V_SENS is ext only. Its values have PGA ranges. */
+int8_t calibration_ext_index(calibration_channel_t ch);
 
 /** Live converted value of ch's ext-ADC counterpart, for on-screen
  *  confirmation while calibrating. 0 if calibration_has_ext(ch) is false.

@@ -38,7 +38,7 @@ static void make_v2(void)
 	rom[8] = 0x34; rom[9] = 0x12;
 	put_crc(8, 16);
 	old.v_term_offset_mv = 11; old.v_term_gain = 2.0F;
-	old.v_hv_gain = 3.0F; old.i_iso_ext_offset = -7;
+	old.v_hv_gain = 3.0F; old.i_iso_ext_offset = -7; old.i_out_ext_gain = 1.05F;
 	for (int i = 0; i < 16; i++) old.gains[i] = 9.0F;
 	old.battery_capacity_mAs = 123456; old.i_1a_ref_dac_value = 77;
 	old.v_in_offset_mv = 5; old.v_in_gain = 4.0F;
@@ -54,7 +54,13 @@ static void test_v2_migration(void)
 	CHECK(config_store.calibration.v_term_offset_mv == 11);
 	CHECK(config_store.calibration.v_term_gain == 2.0F);
 	CHECK(config_store.calibration.v_hv_gain == 3.0F);
-	CHECK(config_store.calibration.i_iso_ext_offset == -7);
+	/* Ext values: gain 1 trim copied to all four ranges (stub nominal 1.0, -7 counts = -1 uV). */
+	for (int r = 0; r < 4; r++)
+	{
+		CHECK(config_store.calibration.ext_cal[3][r].offset_uv == -1);
+		CHECK(config_store.calibration.ext_cal[1][r].gain_trim == 5000);
+		CHECK(config_store.calibration.ext_cal[0][r].gain_trim == 0);
+	}
 	CHECK(config_store.calibration.battery_capacity_mAs == 123456);
 	CHECK(config_store.calibration.i_1a_ref_dac_value == 77);
 	CHECK(config_store.calibration.v_in_offset_mv == 5);
@@ -77,6 +83,8 @@ static void test_same_psvn(void)
 	config_store_t keep;
 	config_store_setDefaults();
 	config_store.calibration.v_term_offset_mv = 42;
+	config_store.calibration.ext_cal[2][3].offset_uv = -5;
+	config_store.calibration.ext_cal[2][3].gain_trim = 123;
 	config_store.gains.current_p = 8.0F;
 	config_store.hardware_data.serial_number = 99;
 	config_store_storeHW();
@@ -85,6 +93,8 @@ static void test_same_psvn(void)
 
 	CHECK(config_store_read() == 0);
 	CHECK(config_store.calibration.v_term_offset_mv == 42);
+	CHECK(config_store.calibration.ext_cal[2][3].offset_uv == -5);
+	CHECK(config_store.calibration.ext_cal[2][3].gain_trim == 123);
 	CHECK(config_store.gains.current_p == 8.0F);
 	CHECK(config_store.hardware_data.serial_number == 99);
 
@@ -96,23 +106,75 @@ static void test_same_psvn(void)
 	(void) keep;
 }
 
-static void test_future_upgrade(void)
+/* Image as written by PSVN 3 firmware (gains at 128, soc behind them). */
+static void make_v3(void)
 {
-	/* Stored one version older than the code (pretend code is newer). */
-	config_store_t img;
-	config_store_setDefaults();
-	config_store.calibration.v_in_gain = 6.0F;
-	config_store.gains.current_p = 8.0F;
-	config_store_storeHW();
-	config_store_store();
-	rom[0] = CONFIG_STORE_PSVN - 1 >= 3 ? CONFIG_STORE_PSVN - 1 : CONFIG_STORE_PSVN;
-	if (rom[0] == CONFIG_STORE_PSVN) return; /* only meaningful from PSVN 4 on */
-	memcpy(&img, rom, sizeof(img));
-	config_store_setDefaults();
-	int8_t res = 0;
-	CHECK(config_store_parse(&img, &config_store, &res) == CONFIG_LOAD_MIGRATED);
-	CHECK(config_store.calibration.v_in_gain == 6.0F);
-	CHECK(config_store.gains.current_p == 1.5F);
+	calibration_v3_t old;
+	float gains[20];
+	soc_t soc = { .charge_mAs = 5, .offset_mAs = 6, .valid = 1 };
+	memset(rom, 0, sizeof(rom));
+	memset(&old, 0, sizeof(old));
+	rom[0] = 3;
+	rom[8] = 0x34; rom[9] = 0x12;
+	put_crc(8, 16);
+	old.v_term_offset_mv = 11; old.v_term_gain = 2.0F;
+	old.v_sens_ext_offset = 7000; old.v_sens_ext_gain = 0.8F; /* 7000 counts = 1001 uV, -20 % */
+	old.i_out_ext_offset = 1 << 22; old.i_out_ext_gain = 0.0F; /* clamps, bad gain -> 0 */
+	old.battery_capacity_mAs = 123456; old.i_1a_ref_dac_value = 77;
+	old.v_in_offset_mv = 5; old.v_in_gain = 4.0F;
+	memcpy(rom + CONFIG_STORE_CALIBRATION_ADDR, &old, sizeof(old));
+	put_crc(CONFIG_STORE_CALIBRATION_ADDR, 96);
+	for (int i = 0; i < 20; i++) gains[i] = 9.0F;
+	memcpy(rom + 128, gains, sizeof(gains));
+	put_crc(128, 96);
+	memcpy(rom + 128 + 96 + 4, &soc, sizeof(soc));
+	put_crc(128 + 96 + 4, 12);
+}
+
+static void test_v3_migration(void)
+{
+	make_v3();
+	CHECK(config_store_read() == 0);
+	CHECK(config_store.hardware_data.serial_number == 0x1234);
+	CHECK(config_store.calibration.v_term_offset_mv == 11);
+	CHECK(config_store.calibration.v_term_gain == 2.0F);
+	CHECK(config_store.calibration.battery_capacity_mAs == 123456);
+	CHECK(config_store.calibration.i_1a_ref_dac_value == 77);
+	CHECK(config_store.calibration.v_in_offset_mv == 5);
+	CHECK(config_store.calibration.v_in_gain == 4.0F);
+	for (int r = 0; r < 4; r++)
+	{
+		CHECK(config_store.calibration.ext_cal[2][r].offset_uv == 1001);
+		CHECK(config_store.calibration.ext_cal[2][r].gain_trim == -20000);
+		CHECK(config_store.calibration.ext_cal[1][r].offset_uv == 32767); /* clamped */
+		CHECK(config_store.calibration.ext_cal[1][r].gain_trim == 0);
+		CHECK(config_store.calibration.ext_cal[0][r].offset_uv == 0);
+	}
+	for (int i = 0; i < CTRL_PID_TABLE_LEN; i++)
+	{
+		CHECK(*ctrl_pid_table[i].cal_p == 1.5F);
+		CHECK(*ctrl_pid_table[i].cal_i == 2.5F);
+	}
+	CHECK(config_store.soc.valid == 0); /* the soc block moved */
+	CHECK(rom[0] == CONFIG_STORE_PSVN);
+	config_store_t before = config_store;
+	CHECK(config_store_read() == 0);
+	CHECK(memcmp(&before.calibration, &config_store.calibration, sizeof(calibration_t)) == 0);
+}
+
+static void test_v3_bad_calibration(void)
+{
+	make_v3();
+	rom[CONFIG_STORE_CALIBRATION_ADDR] ^= 0xFF;
+	CHECK(config_store_read() == -4);
+	CHECK(config_store.calibration.v_term_gain == ADC_VTERM_GAIN_MV);
+	CHECK(config_store.hardware_data.serial_number == 0x1234);
+}
+
+static void test_layout(void)
+{
+	CHECK(sizeof(config_store_t) == 256);
+	CHECK(CONFIG_STORE_USED_SIZE == 256);
 }
 
 static void test_downgrade_and_blank(void)
@@ -161,8 +223,10 @@ static void test_soc(void)
 int main(void)
 {
 	test_v2_migration();
+	test_v3_migration();
+	test_v3_bad_calibration();
+	test_layout();
 	test_same_psvn();
-	test_future_upgrade();
 	test_downgrade_and_blank();
 	test_soc();
 	if (fails) { printf("%d FAILED\n", fails); return 1; }

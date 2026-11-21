@@ -37,6 +37,7 @@
 #include "config_store.h"
 #include "icon_store.h"
 #include "calibration.h"
+#include "ext_range.h"
 #include "protection.h"
 #include "watchdog.h"
 #include "emc_monitor.h"
@@ -107,6 +108,7 @@ void cmd_zeroCal(void);
 void cmd_gainCal(void);
 void cmd_setOffset(void);
 void cmd_setGain(void);
+void cmd_gainCalFill(void);
 void cmd_setSerial(void);
 void cmd_flashIcons(void);
 void cmd_printProtection(void);
@@ -159,6 +161,7 @@ void (*cmd_func[])(void) = {
 	cmd_gainCal,
 	cmd_setOffset,
 	cmd_setGain,
+	cmd_gainCalFill,
 	cmd_setSerial,
 	cmd_flashIcons,
 	cmd_printProtection,
@@ -208,6 +211,7 @@ const char *cmd_str[] = {
 		"gainCal",
 		"setOffset",
 		"setGain",
+		"gainCalFill",
 		"setSerial",
 		"flashIcons",
 		"pProt",
@@ -254,9 +258,10 @@ const char *cmd_arg_str[] = {
 		"testLCD",
 		"control -- arrows=encoder Enter=OK Esc=ESC Space=OUT(toggle) q=quit",
 		"zeroCal [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN]",
-		"gainCal [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [reference value]",
-		"setOffset [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [raw offset] {ext raw offset}",
-		"setGain [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [gain] {ext gain}",
+		"gainCal [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [reference value] -- ext range auto, reference 10..100 % of it",
+		"setOffset [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [raw offset] {ext raw offset} {ext range 0-3} (V_SENS: [raw offset] {range})",
+		"setGain [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [gain] {ext gain} {ext range 0-3} (V_SENS: [gain] {range})",
+		"gainCalFill [channel: 0=V_TERM,1=V_SENS,4=I_OUT,5=I_ISO] [interp | skip] -- end a gainCal run, interpolate or keep the ranges not calibrated",
 		"setSerial [serial number]",
 		"flashIcons",
 		"pProt -- print protection status per source",
@@ -642,20 +647,12 @@ void cmd_saveEEPROM(void) {
 	config_store.calibration.i_out_gain       = adc_data.i_out_gain;
 	config_store.calibration.i_iso_offset_ua  = adc_data.i_iso_offset;
 	config_store.calibration.i_iso_gain       = adc_data.i_iso_gain;
-	config_store.calibration.v_sens_ext_offset    = adc_data.v_sens_ext_offset;
-	config_store.calibration.v_sens_ext_gain      = adc_data.v_sens_ext_gain;
 	config_store.calibration.v_in_offset_mv   = adc_data.v_in_offset;
 	config_store.calibration.v_in_gain        = adc_data.v_in_gain;
 	config_store.calibration.v_out_offset     = adc_data.v_out_offset;
 	config_store.calibration.v_out_gain       = adc_data.v_out_gain;
 	config_store.calibration.v_hv_offset      = adc_data.v_hv_offset;
 	config_store.calibration.v_hv_gain        = adc_data.v_hv_gain;
-	config_store.calibration.v_term_ext_offset = adc_data.v_term_ext_offset;
-	config_store.calibration.v_term_ext_gain   = adc_data.v_term_ext_gain;
-	config_store.calibration.i_out_ext_offset  = adc_data.i_out_ext_offset;
-	config_store.calibration.i_out_ext_gain    = adc_data.i_out_ext_gain;
-	config_store.calibration.i_iso_ext_offset  = adc_data.i_iso_ext_offset;
-	config_store.calibration.i_iso_ext_gain    = adc_data.i_iso_ext_gain;
 
 	for (int i = 0; i < CTRL_PID_TABLE_LEN; i++) {
 		const ctrl_pid_entry_t *e = &ctrl_pid_table[i];
@@ -689,6 +686,10 @@ static void cli_printFloat(float value) {
 		printf("%ld.%06lu", (long) whole, (unsigned long) (frac * 1000000.0f));
 }
 
+static const char *const EXT_CH_NAMES[EXT_RANGE_CH_COUNT] = {
+		[EXT_CH_V_TERM] = "V_TERM", [EXT_CH_I_OUT] = "I_OUT",
+		[EXT_CH_V_SENS] = "V_SENS", [EXT_CH_I_ISO] = "I_ISO" };
+
 void cmd_readEEPROM(void) {
 	config_store_read();
 	printf("Serial Number:       %u\r\n", config_store.hardware_data.serial_number);
@@ -717,21 +718,14 @@ void cmd_readEEPROM(void) {
 	cli_printFloat(config_store.calibration.v_hv_gain);
 	printf("\r\n");
 
-	printf("V_SENS_EXT offset/gain:  %ld uV / ", (long) config_store.calibration.v_sens_ext_offset);
-	cli_printFloat(config_store.calibration.v_sens_ext_gain);
-	printf("\r\n");
-
-	printf("V_TERM_EXT off/gain: %ld mV / ", (long) config_store.calibration.v_term_ext_offset);
-	cli_printFloat(config_store.calibration.v_term_ext_gain);
-	printf("\r\n");
-
-	printf("I_OUT_EXT  off/gain: %ld mA / ", (long) config_store.calibration.i_out_ext_offset);
-	cli_printFloat(config_store.calibration.i_out_ext_gain);
-	printf("\r\n");
-
-	printf("I_ISO_EXT  off/gain: %ld uA / ", (long) config_store.calibration.i_iso_ext_offset);
-	cli_printFloat(config_store.calibration.i_iso_ext_gain);
-	printf("\r\n");
+	// Ext ADC trim per range: offset in uV (input-referred), gain in 10 ppm.
+	for (uint8_t c = 0; c < EXT_RANGE_CH_COUNT; c++) {
+		for (uint8_t r = 0; r < EXT_RANGE_COUNT; r++) {
+			const ext_range_cal_t *k = &config_store.calibration.ext_cal[c][r];
+			printf("%-6s_EXT %-6s: %d uV / %d (10 ppm)\r\n", EXT_CH_NAMES[c],
+					ext_range_label(c, r), k->offset_uv, k->gain_trim);
+		}
+	}
 
 	for (int i = 0; i < CTRL_PID_TABLE_LEN; i++) {
 		const ctrl_pid_entry_t *e = &ctrl_pid_table[i];
@@ -785,7 +779,16 @@ void cmd_gainCal(void) {
 		return;
 	}
 	reference_value = strtof(arg_locs[2], &end);
-	if (calibration_set_gain((calibration_channel_t) id, reference_value) != CALIBRATION_STATUS_OK) {
+	calibration_status_t status = calibration_set_gain((calibration_channel_t) id, reference_value);
+	if (status == CALIBRATION_STATUS_RANGE) {
+		int8_t e = calibration_ext_index((calibration_channel_t) id);
+		printf("%s gain calibration REFUSED: reference outside 10..100 %% of the "
+				"auto-ranged range (%s) -- nothing stored.\r\n",
+				calibration_channel_name((calibration_channel_t) id),
+				ext_range_label((uint8_t) e, ext_range_active((uint8_t) e)));
+		return;
+	}
+	if (status != CALIBRATION_STATUS_OK) {
 		printf("%s gain calibration FAILED: reference not applied, channel at "
 				"offset, or result out of range -- nothing stored.\r\n",
 				calibration_channel_name((calibration_channel_t) id));
@@ -801,25 +804,39 @@ void cmd_gainCal(void) {
  * to restore a previously recorded calibration. Persists immediately
  * to the EEPROM. The optional third argument also sets the channel's
  * ext-ADC counterpart offset, for channels that have one (V_TERM/I_OUT/
- * I_ISO); omit it to leave the ext offset untouched.
+ * I_ISO); omit it to leave the ext offset untouched. The ext offset is
+ * in raw counts at the ext range given by the optional last argument
+ * (default 0 = gain 1). V_SENS has the ext ADC only: its value is the ext one.
  */
 void cmd_setOffset(void) {
 	uint8_t id;
 	int32_t raw_offset, raw_ext_offset;
+	uint8_t range = 0;
 	char *end;
 
-	CLI_CHECK_ARG_CNT_RANGE(2, 3);
+	CLI_CHECK_ARG_CNT_RANGE(2, 4);
 	id = strtoul(arg_locs[1], &end, 10);
 	if (id >= CAL_CH_COUNT) {
 		printf("Invalid channel\r\n");
 		return;
 	}
 	raw_offset = strtol(arg_locs[2], &end, 10);
-	if (number_of_args == 3) {
+	if (id == CAL_CH_V_SENS) { // ext only: the optional argument is the range
+		CLI_CHECK_ARG_CNT_RANGE(2, 3);
+		if (number_of_args == 3)
+			range = strtoul(arg_locs[3], &end, 10);
+	} else if (number_of_args == 4) {
+		range = strtoul(arg_locs[4], &end, 10);
+	}
+	if (range >= EXT_RANGE_COUNT) {
+		printf("Invalid range (0-3)\r\n");
+		return;
+	}
+	if (id != CAL_CH_V_SENS && number_of_args >= 3) {
 		raw_ext_offset = strtol(arg_locs[3], &end, 10);
-		calibration_set_offset_raw((calibration_channel_t) id, raw_offset, &raw_ext_offset);
+		calibration_set_offset_raw((calibration_channel_t) id, raw_offset, &raw_ext_offset, range);
 	} else {
-		calibration_set_offset_raw((calibration_channel_t) id, raw_offset, NULL);
+		calibration_set_offset_raw((calibration_channel_t) id, raw_offset, NULL, range);
 	}
 	printf("%s offset set to %ld %s.\r\n", calibration_channel_name((calibration_channel_t) id),
 			(long) raw_offset, calibration_channel_unit((calibration_channel_t) id));
@@ -831,26 +848,40 @@ void cmd_setOffset(void) {
  * previously recorded calibration. Persists immediately to the EEPROM.
  * The optional third argument also sets the channel's ext-ADC
  * counterpart gain, for channels that have one (V_TERM/I_OUT/I_ISO);
- * omit it to leave the ext gain untouched.
+ * omit it to leave the ext gain untouched. The ext gain is in unit per
+ * count at the ext range given by the optional last argument (default 0).
+ * V_SENS has the ext ADC only: its value is the ext one.
  */
 void cmd_setGain(void) {
 	uint8_t id;
 	float gain, ext_gain;
+	uint8_t range = 0;
 	calibration_status_t status;
 	char *end;
 
-	CLI_CHECK_ARG_CNT_RANGE(2, 3);
+	CLI_CHECK_ARG_CNT_RANGE(2, 4);
 	id = strtoul(arg_locs[1], &end, 10);
 	if (id >= CAL_CH_COUNT) {
 		printf("Invalid channel\r\n");
 		return;
 	}
 	gain = strtof(arg_locs[2], &end);
-	if (number_of_args == 3) {
+	if (id == CAL_CH_V_SENS) { // ext only: the optional argument is the range
+		CLI_CHECK_ARG_CNT_RANGE(2, 3);
+		if (number_of_args == 3)
+			range = strtoul(arg_locs[3], &end, 10);
+	} else if (number_of_args == 4) {
+		range = strtoul(arg_locs[4], &end, 10);
+	}
+	if (range >= EXT_RANGE_COUNT) {
+		printf("Invalid range (0-3)\r\n");
+		return;
+	}
+	if (id != CAL_CH_V_SENS && number_of_args >= 3) {
 		ext_gain = strtof(arg_locs[3], &end);
-		status = calibration_set_gain_raw((calibration_channel_t) id, gain, &ext_gain);
+		status = calibration_set_gain_raw((calibration_channel_t) id, gain, &ext_gain, range);
 	} else {
-		status = calibration_set_gain_raw((calibration_channel_t) id, gain, NULL);
+		status = calibration_set_gain_raw((calibration_channel_t) id, gain, NULL, range);
 	}
 	if (status != CALIBRATION_STATUS_OK) {
 		printf("%s gain NOT set: value must be finite, non-zero and a "
@@ -860,6 +891,38 @@ void cmd_setGain(void) {
 	}
 	printf("%s gain set to %s %s/count.\r\n", calibration_channel_name((calibration_channel_t) id),
 			arg_locs[2], calibration_channel_unit((calibration_channel_t) id));
+}
+
+/**
+ * Ends a gainCal run of an ext channel (V_TERM/V_SENS/I_OUT/I_ISO), i.e.
+ * everything since the last gainCalFill or boot: "interp" interpolates the
+ * gain trim of the ranges that were not gain-calibrated in it (linear in
+ * log2(gain), nearest neighbour when extrapolating), "skip" keeps them.
+ */
+void cmd_gainCalFill(void) {
+	uint8_t id;
+	uint8_t interpolate;
+	char *end;
+
+	CLI_CHECK_ARG_CNT(2);
+	id = strtoul(arg_locs[1], &end, 10);
+	if (id >= CAL_CH_COUNT || calibration_ext_index((calibration_channel_t) id) < 0) {
+		printf("Invalid channel (no ext ranges)\r\n");
+		return;
+	}
+	if (strcmp(arg_locs[2], "interp") == 0) {
+		interpolate = 1;
+	} else if (strcmp(arg_locs[2], "skip") == 0) {
+		interpolate = 0;
+	} else {
+		printf("Usage: %s\r\n", cmd_arg_str[cmd_index]);
+		return;
+	}
+	printf("%s: %u range(s) calibrated in this run, %s the others.\r\n",
+			calibration_channel_name((calibration_channel_t) id),
+			(unsigned) __builtin_popcount(calibration_gain_ranges_done((calibration_channel_t) id)),
+			interpolate ? "interpolating" : "keeping");
+	calibration_gain_fill((calibration_channel_t) id, interpolate);
 }
 
 /**
@@ -1024,6 +1087,12 @@ void cmd_printADC() {
 		printf("  Ext V_Sns  : %li : %li uV\r\n", adc_data.ext_adc_data[2], adc_data.converted.v_sens_ext_uv_filt);
 		printf("  Ext I_Iso  : %li : %li uA\r\n", adc_data.ext_adc_data[3], adc_data.converted.i_iso_ext_uA_filt );
 		printf("  Ext CRC err: %lu\r\n", (unsigned long) ext_adc.crc_errors);
+		for (uint8_t c = 0; c < EXT_RANGE_CH_COUNT; c++) {
+			printf("  Ext range %-6s: %s %s%s\r\n", EXT_CH_NAMES[c],
+					ext_range_label(c, ext_range_active(c)),
+					ext_range_is_auto(c) ? "AUTO" : "fixed",
+					ext_range_overrange(c) ? " OVERRANGE" : "");
+		}
 
 		uint8_t region;
 		uint32_t changes;

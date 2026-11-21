@@ -153,13 +153,23 @@ void ADS131M04_sendCommand(ADS131M04_handle* handle, uint16_t cmd) {
     HAL_GPIO_WritePin(handle->csPort, handle->csPin, 1);
 }
 
+/**
+ * @brief Fills the first two words of tx with a single-register WREG.
+ * @param tx Frame buffer (command word, data word, padding).
+ * @param reg Register address.
+ * @param value Register value.
+ */
+static void fill_wreg(uint8_t *tx, uint8_t reg, uint16_t value) {
+    tx[0] = ((ADS131M04_CMD_WREG>>8) | (reg>>1));
+    tx[1] = (reg<<7) |0x00;
+    tx[2] = 0x00;
+    tx[3] = ((value >> 8) & 0xFF) ;
+    tx[4] = (value & 0xFF)        ;
+    tx[5] = 0x00; // Padding
+}
+
 void ADS131M04_writeRegister(ADS131M04_handle* handle, uint8_t reg, uint16_t value) {
-    handle->txBuffer[0] = ((ADS131M04_CMD_WREG>>8) | (reg>>1));
-    handle->txBuffer[1] = (reg<<7) |0x00;
-    handle->txBuffer[2] = 0x00;
-    handle->txBuffer[3] = ((value >> 8) & 0xFF) ;
-    handle->txBuffer[4] = (value & 0xFF)        ;
-    handle->txBuffer[5] =  0x00; // Padding       ;
+    fill_wreg(handle->txBuffer, reg, value);
 
     HAL_GPIO_WritePin(handle->csPort, handle->csPin, 0);
     HAL_SPI_TransmitReceive(handle->hspi, handle->txBuffer, handle->rxBuffer, 3*6, HAL_MAX_DELAY);
@@ -186,6 +196,12 @@ uint16_t ADS131M04_readRegister(ADS131M04_handle* handle, uint8_t reg) {
 
 void ADS131M04_readData(ADS131M04_handle* handle) {
     for (int i = 0; i < 6*3; ++i) handle->txBuffer[i] = 0x00;
+    if (handle->gain_req_flag) { // pending GAIN write rides in this frame
+        handle->gain_req_flag = 0;
+        handle->gain_sent = handle->gain_req;
+        fill_wreg(handle->txBuffer, ADS131M04_REG_GAIN, handle->gain_sent);
+        handle->gain_sent_flag = 1;
+    }
     HAL_GPIO_WritePin(handle->csPort, handle->csPin, 0);
     HAL_SPI_TransmitReceive_DMA( handle->hspi, handle->txBuffer, handle->rxBuffer, 3*6);
 }
@@ -209,10 +225,12 @@ static uint16_t crc16_ccitt(const uint8_t *data, int len) {
 
 void ADS131M04_handleSPIComplete(ADS131M04_handle* handle) {
     HAL_GPIO_WritePin(handle->csPort, handle->csPin, 1);
+    handle->frame_ok = 0;
     if (crc16_ccitt(handle->rxBuffer, 5 * 3) != ((handle->rxBuffer[15] << 8) | handle->rxBuffer[16])) {
         handle->crc_errors++;
         return;
     }
+    handle->frame_ok = 1;
     for (int i = 1; i < 5; ++i) {
     	handle->channelData[i-1] = ( handle->rxBuffer[i * 3] << 16) | ( handle->rxBuffer[i * 3 + 1] << 8) | handle->rxBuffer[i * 3 + 2];
     	if(handle->channelData[i-1] & 0x800000)
@@ -233,9 +251,14 @@ void ADS131M04_setOffsetCalibration(ADS131M04_handle* handle,uint8_t channel, ui
 
 void ADS131M04_setGain(ADS131M04_handle* handle,uint8_t channel, uint8_t gain) {
     uint16_t reg = ADS131M04_readRegister(handle, ADS131M04_REG_GAIN);
-    reg &= ~(0x07 << (channel * 3));
-    reg |= (gain & 0x07) << (channel * 3);
+    reg &= ~(0x07 << (channel * 4));
+    reg |= (gain & 0x07) << (channel * 4);
     ADS131M04_writeRegister(handle, ADS131M04_REG_GAIN, reg);
+}
+
+void ADS131M04_requestGain(ADS131M04_handle* handle, uint16_t gain_reg) {
+    handle->gain_req = gain_reg;
+    handle->gain_req_flag = 1; // last: the ISR never sees a half-written request
 }
 
 void ADS131M04_setClockRegister(ADS131M04_handle* handle,uint16_t config) {

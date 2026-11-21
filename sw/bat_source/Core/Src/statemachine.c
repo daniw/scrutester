@@ -27,6 +27,7 @@
 #include "dac.h"
 #include "config_store.h"
 #include "mode_table.h"
+#include "ext_range.h"
 #include "watchdog.h"
 #include "stopwatch.h"
 #include "tetris.h"
@@ -316,6 +317,13 @@ static void statemachine_step_service_pin(void) {
  * neither of which reassign current_mode while navigating Settings/
  * Calibration) so the Settings list, and whatever real mode is picked
  * next, aren't left with calibration's V_OUT/ISOMETER routing. */
+/** @brief Calibration: back to the channel list. */
+static void statemachine_calibration_to_list(void) {
+	calibration_ui_state = 0;
+	input_encoder_wrap_reset(&list_wrap, calibration_selected_channel);
+	display_calibration_enter(calibration_selected_channel, 0);
+}
+
 static void statemachine_step_calibration(void) {
 	switch (calibration_ui_state) {
 	case 0: { // channel list
@@ -327,6 +335,7 @@ static void statemachine_step_calibration(void) {
 		display_calibration_update(calibration_selected_channel, 0, 0.0f);
 		if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
 			calibration_ui_state = 1;
+			calibration_gain_run_start(calibration_selected_channel);
 			display_calibration_enter(calibration_selected_channel, 1);
 		}
 		if (esc_button_pressed == STATEMACHINE_BUTTON_CLICK) {
@@ -353,24 +362,40 @@ static void statemachine_step_calibration(void) {
 				* CALIBRATION_REFERENCE_STEP[calibration_selected_channel];
 		display_calibration_update(calibration_selected_channel, 2, reference_value);
 		if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
-			if (calibration_set_gain(calibration_selected_channel, reference_value)
-					== CALIBRATION_STATUS_OK) {
-				calibration_ui_state = 0;
-				input_encoder_wrap_reset(&list_wrap, calibration_selected_channel);
-				display_calibration_enter(calibration_selected_channel, 0);
+			calibration_status_t status = calibration_set_gain(
+					calibration_selected_channel, reference_value);
+			if (status != CALIBRATION_STATUS_OK) {
+				// Nothing was stored (see calibration_set_gain()).
+				display_calibration_enter(calibration_selected_channel,
+						status == CALIBRATION_STATUS_RANGE ? 5 : 3);
+			} else if (calibration_ext_index(calibration_selected_channel) >= 0) {
+				// Ext channel: stay for the next range, ESC ends the run.
+				input_encoder_reset(0);
+				display_calibration_enter(calibration_selected_channel, 6);
 			} else {
-				// Invalid gain (see calibration_set_gain()) -- nothing was
-				// stored.
-				display_calibration_enter(calibration_selected_channel, 3);
+				statemachine_calibration_to_list();
 			}
 		}
 		if (esc_button_pressed == STATEMACHINE_BUTTON_CLICK) {
-			calibration_ui_state = 0;
-			input_encoder_wrap_reset(&list_wrap, calibration_selected_channel);
-			display_calibration_enter(calibration_selected_channel, 0);
+			uint8_t done = calibration_gain_ranges_done(calibration_selected_channel);
+			if (done && done != (1u << EXT_RANGE_COUNT) - 1) {
+				calibration_ui_state = 4;
+				display_calibration_enter(calibration_selected_channel, 4);
+			} else {
+				calibration_gain_fill(calibration_selected_channel, 0);
+				statemachine_calibration_to_list();
+			}
 		}
 		break;
 	}
+	case 4: // interpolate the ranges skipped in this run?
+		if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK
+				|| esc_button_pressed == STATEMACHINE_BUTTON_CLICK) {
+			calibration_gain_fill(calibration_selected_channel,
+					ok_button_pressed == STATEMACHINE_BUTTON_CLICK);
+			statemachine_calibration_to_list();
+		}
+		break;
 	default:
 		break;
 	}
@@ -618,6 +643,18 @@ static uint8_t statemachine_settings_step(void) {
 	return 0;
 }
 
+/**
+ * @brief VOLTMETER/AMPMETER readout: the encoder selects AUTO (0) or a fixed
+ * range (1..4). Mode entry resets it to AUTO (mode_table.c).
+ * @param ch Ext channel (ext_range_ch_t) of the readout.
+ */
+static void statemachine_range_lock_step(uint8_t ch) {
+	int32_t sel = input_encoder_read_clamped(&encoder_setpoint_clamp, 0, EXT_RANGE_COUNT);
+
+	if (sel != ext_range_selection(ch))
+		ext_range_set(ch, sel == 0 ? EXT_RANGE_AUTO : (uint8_t) (sel - 1));
+}
+
 void statemachine_step(void) {
 	i2c_check_timeout();
 
@@ -627,6 +664,8 @@ void statemachine_step(void) {
 	ui_ctrl_step();
 
 	display_refresh_battery_icon();
+	// Ranges first: protection sees the held value until the switch settles.
+	ext_range_step();
 	// Update protection and turn off if necessary
 	protection_update(statemachine_handle.current_mode);
 
@@ -662,7 +701,11 @@ void statemachine_step(void) {
 		/* fall through to update display !! */
 	case STATEMACHINE_MODE_RESISTANCE_1A:
 	case STATEMACHINE_MODE_RESISTANCE_1mA:
+		display_update_mode(statemachine_handle.current_mode, statemachine_handle.output_on);
+		break;
+
 	case STATEMACHINE_MODE_AMPMETER:
+		statemachine_range_lock_step(EXT_CH_I_OUT);
 		display_update_mode(statemachine_handle.current_mode, statemachine_handle.output_on);
 		break;
 
@@ -730,6 +773,7 @@ static uint8_t statemachine_step_stopwatch(void) {
 static void statemachine_vt_goto(display_vt_view_t view) {
 	vt_view = view;
 	if (view == VT_VIEW_READOUT) {
+		input_encoder_clamp_reset(&encoder_setpoint_clamp, ext_range_selection(EXT_CH_V_TERM));
 		display_enter_mode(STATEMACHINE_MODE_VOLTMETER);
 	} else {
 		display_vtimer_enter(view, vt_kind);
@@ -760,6 +804,7 @@ static uint8_t statemachine_step_voltmeter(void) {
 
 	switch (vt_view) {
 	case VT_VIEW_READOUT:
+		statemachine_range_lock_step(EXT_CH_V_TERM);
 		if (ok)
 			statemachine_vt_goto(VT_VIEW_KIND);
 		break;
@@ -792,6 +837,10 @@ static uint8_t statemachine_step_voltmeter(void) {
 		}
 		break;
 	}
+
+	// No range switch while a timing is armed or running.
+	ext_range_auto_hold(EXT_CH_V_TERM,
+			stopwatch_vt_state() == VT_ARMED || stopwatch_vt_state() == VT_RUNNING);
 
 	if (vt_view == VT_VIEW_READOUT)
 		display_update_mode(STATEMACHINE_MODE_VOLTMETER, 0);
@@ -1132,6 +1181,7 @@ static void statemachine_entry_tail(statemachine_modes_t mode) {
 #endif
 	input_encoder_clamp_reset(&encoder_setpoint_clamp, clamp_start);
 	inactivity_ticks = 0;
+	ext_range_apply_mode(mode);
 }
 
 /* CHARGE entry. Normal start: called from statemachine_switchfromIdle().
@@ -1404,6 +1454,7 @@ void statemachine_switchtoIdle(void) {
 	input_encoder_wrap_reset(&idle_wrap,
 			idle_idx < MENU_ORDER_LENGTH ? idle_idx : 0);
 	adc_configure_mode(STATEMACHINE_IDLE);
+	ext_range_apply_mode(STATEMACHINE_IDLE);
 	statemachine_handle.current_mode = STATEMACHINE_IDLE;
 	statemachine_handle.current_menu_index = 0xFF; /* force a redraw on the next tick */
 	ui_ctrl_ledOutOff();

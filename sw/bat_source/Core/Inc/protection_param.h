@@ -17,7 +17,7 @@
 #define PROTECTION_RES_1mA_MAX_mV      5000
 #define PROTECTION_RES_1mA_MAX_mA       100
 #define PROTECTION_ISO_MAX_mV       1100000
-#define PROTECTION_ISO_MAX_uA          1500
+#define PROTECTION_ISO_MAX_uA          1300 // below the I_ISO range 2 full scale (1.5 mA)
 #define PROTECTION_VOLTMETER_MAX_mV 1000000
 #define PROTECTION_AMPMETER_MAX_mA    12000
 #define PROTECTION_CHARGE_MAX_mV      25000

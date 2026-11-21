@@ -26,6 +26,7 @@
 #include "config_store.h"
 #include "dac.h"
 #include "mode_table.h"
+#include "ext_range.h"
 
 extern ADC_MEAS_DATA adc_data;
 
@@ -923,6 +924,7 @@ void HAL_ADC_MspDeInit(ADC_HandleTypeDef* adcHandle)
 void adc_init(int32_t* ext_adc_data)
 {
 	adc_data.ext_adc_data = ext_adc_data;
+	ext_range_init(); // before the ext ADC's first frame
 
 	HAL_ADCEx_Calibration_Start(&hadc1, ADC_SINGLE_ENDED);
 	HAL_ADCEx_Calibration_Start(&hadc2, ADC_SINGLE_ENDED);
@@ -944,18 +946,10 @@ void adc_init(int32_t* ext_adc_data)
 	  adc_data.i_out_gain    = config_store.calibration.i_out_gain;
 	  adc_data.i_iso_offset  = config_store.calibration.i_iso_offset_ua;
 	  adc_data.i_iso_gain    = config_store.calibration.i_iso_gain;
-	  adc_data.v_sens_ext_offset = config_store.calibration.v_sens_ext_offset;
-	  adc_data.v_sens_ext_gain   = config_store.calibration.v_sens_ext_gain;
 	  adc_data.v_out_offset  = config_store.calibration.v_out_offset;
 	  adc_data.v_out_gain    = config_store.calibration.v_out_gain;
 	  adc_data.v_hv_offset   = config_store.calibration.v_hv_offset;
 	  adc_data.v_hv_gain     = config_store.calibration.v_hv_gain;
-	  adc_data.v_term_ext_offset = config_store.calibration.v_term_ext_offset;
-	  adc_data.v_term_ext_gain   = config_store.calibration.v_term_ext_gain;
-	  adc_data.i_out_ext_offset  = config_store.calibration.i_out_ext_offset;
-	  adc_data.i_out_ext_gain    = config_store.calibration.i_out_ext_gain;
-	  adc_data.i_iso_ext_offset  = config_store.calibration.i_iso_ext_offset;
-	  adc_data.i_iso_ext_gain    = config_store.calibration.i_iso_ext_gain;
 
 }
 
@@ -1138,14 +1132,16 @@ void adc_convert_fast_data(void){
 	adc_converted_isr.i_bat  = (adc_data.raw.i_bat  - adc_data.i_bat_offset )* ADC_IBAT_GAIN_MA;
 	adc_converted_isr.i_out  = (adc_data.raw.i_out  - adc_data.i_out_offset ) * adc_data.i_out_gain;
 	adc_converted_isr.i_iso  = (adc_data.raw.i_iso  - adc_data.i_iso_offset ) * adc_data.i_iso_gain;
-	adc_converted_isr.v_term_ext_mv = (adc_data.ext_adc_data[0] - adc_data.v_term_ext_offset) * adc_data.v_term_ext_gain;
-	adc_converted_isr.i_out_ext_mA  = (adc_data.ext_adc_data[1] - adc_data.i_out_ext_offset) * adc_data.i_out_ext_gain;
-	adc_converted_isr.v_sens_ext_uv = (adc_data.ext_adc_data[2] - adc_data.v_sens_ext_offset) * adc_data.v_sens_ext_gain;
-	adc_converted_isr.i_iso_ext_uA  = (adc_data.ext_adc_data[3] - adc_data.i_iso_ext_offset) * adc_data.i_iso_ext_gain;
+	// Converted in the ext ADC's SPI-complete ISR (ext_range_on_frame()),
+	// with the offset/gain of the range the sample was taken at.
+	adc_converted_isr.v_term_ext_mv = ext_range_value(EXT_CH_V_TERM);
+	adc_converted_isr.i_out_ext_mA  = ext_range_value(EXT_CH_I_OUT);
+	adc_converted_isr.v_sens_ext_uv = ext_range_value(EXT_CH_V_SENS);
+	adc_converted_isr.i_iso_ext_uA  = ext_range_value(EXT_CH_I_ISO);
 }
 
 int32_t adc_v_term_ext_mv_now(void) {
-	return (int32_t) ((adc_data.ext_adc_data[0] - adc_data.v_term_ext_offset) * adc_data.v_term_ext_gain);
+	return ext_range_value(EXT_CH_V_TERM);
 }
 
 /**

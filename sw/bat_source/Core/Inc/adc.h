@@ -79,6 +79,11 @@ extern ADC_HandleTypeDef hadc5;
 #define ADC_EXT_IISO_GAIN_UA 	0.00143051f  //(1200.0f/8388608 * 1 * 0.01) (ADC * ADC Gain * mA/mV)
 #define ADC_EXT_IOUT_GAIN_mA 	0.0016881f			//0.00178813934326171875 	//(1200.0f/8388608 * 12.5) (ADC * ADC Gain * mA/mV)
 
+// Ext ADC input span at gain 1: +-1.2 V = +-2^23 counts. The nominal gains
+// above are for gain 1; at PGA gain G they are divided by G (ext_range.h).
+#define ADC_EXT_VREF_UV    1200000
+#define ADC_EXT_FS_COUNTS  8388608
+
 #define ADC_GAIN_V_3V3         (2500.0f*53/10/65536)
 #define ADC_GAIN_V_3V3A        (2500.0f*53/10/65536)
 #define ADC_GAIN_V_15V         (2500.0f*25/65536)
@@ -214,15 +219,7 @@ typedef struct {
     float    i_iso_gain;
     uint16_t temp_trafo_offset;
 
-    int32_t  v_sens_ext_offset;
-    float    v_sens_ext_gain;
-    int32_t  v_term_ext_offset;
-    float    v_term_ext_gain;
-    int32_t  i_out_ext_offset;
-    float    i_out_ext_gain;
-    int32_t  i_iso_ext_offset;
-    float    i_iso_ext_gain;
-
+    // Raw ext ADC counts at the current range (ext_range.h converts them).
     int32_t* ext_adc_data;
 
     //uint16_t reference_poti;

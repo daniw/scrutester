@@ -7,14 +7,23 @@
 #include "calibration.h"
 #include "adc.h"
 #include "config_store.h"
+#include "ext_range.h"
+#include "watchdog.h"
 #include "statemachine.h"
 #include "stm32g4xx_hal.h"
 #include <math.h>
 
 extern ADC_MEAS_DATA adc_data;
+extern statemachine_t statemachine_handle;
 
 #define CALIBRATION_SAMPLE_COUNT 8
 #define CALIBRATION_SAMPLE_DELAY_MS 1
+// Ext zero sweep: one sample per ~frame (4 ms), wait for a range switch.
+#define CALIBRATION_EXT_SAMPLE_DELAY_MS 5
+#define CALIBRATION_RANGE_WAIT_MS 100
+// Auto-ranging for gainCal: stable for this many ticks, give up after the other.
+#define CALIBRATION_AUTO_STABLE_TICKS 30
+#define CALIBRATION_AUTO_TIMEOUT_TICKS 200
 
 /* Bounds for a computed/supplied gain to be accepted by
  * calibration_set_gain()/calibration_set_gain_raw(). The real per-channel
@@ -133,23 +142,24 @@ int32_t calibration_peek_raw(calibration_channel_t ch) {
  * that is not itself a selectable calibration channel: it is sampled
  * continuously and independently by the ext ADC's own DRDY/SPI loop,
  * measuring the same physical quantity at the same time as the
- * internal channel. Returns the ext_adc_data[] index for channels that
- * have such a counterpart, or -1 for those that don't. */
-static int32_t calibration_ext_index(calibration_channel_t ch) {
+ * internal channel. V_SENS exists on the ext ADC only. */
+int8_t calibration_ext_index(calibration_channel_t ch) {
 	switch (ch) {
 	case CAL_CH_V_TERM:
-		return 0;
+		return EXT_CH_V_TERM;
 	case CAL_CH_I_OUT:
-		return 1;
+		return EXT_CH_I_OUT;
+	case CAL_CH_V_SENS:
+		return EXT_CH_V_SENS;
 	case CAL_CH_I_ISO:
-		return 3;
+		return EXT_CH_I_ISO;
 	default:
 		return -1;
 	}
 }
 
 uint8_t calibration_has_ext(calibration_channel_t ch) {
-	return calibration_ext_index(ch) >= 0;
+	return ch != CAL_CH_V_SENS && calibration_ext_index(ch) >= 0;
 }
 
 /* Non-blocking counterpart -- see calibration_peek_raw()'s comment. */
@@ -171,28 +181,15 @@ int32_t calibration_read_ext_converted(calibration_channel_t ch) {
 	return calibration_peek_ext_converted(ch);
 }
 
-static int32_t calibration_get_ext_offset(calibration_channel_t ch) {
-	switch (ch) {
-	case CAL_CH_V_TERM:
-		return adc_data.v_term_ext_offset;
-	case CAL_CH_I_OUT:
-		return adc_data.i_out_ext_offset;
-	case CAL_CH_I_ISO:
-		return adc_data.i_iso_ext_offset;
-	default:
-		return 0;
-	}
-}
-
 /* Samples the internal raw value for ch (same as calibration_read_raw())
- * and, when ch has an ext counterpart, its ext raw value - both in the
- * same CALIBRATION_SAMPLE_COUNT-iteration loop, so both are averaged
- * over the same sampling window. *raw_ext_out is left at 0 when ch has
- * no ext counterpart. */
+ * and, when ch has an ext counterpart, its ext raw value (at the current
+ * range) - both in the same CALIBRATION_SAMPLE_COUNT-iteration loop, so
+ * both are averaged over the same sampling window. *raw_ext_out is left at
+ * 0 when ch has no ext counterpart; for V_SENS *raw_out is the ext value. */
 static void calibration_sample_pair(calibration_channel_t ch, int32_t *raw_out, int32_t *raw_ext_out) {
 	int64_t sum = 0;
 	int64_t sum_ext = 0;
-	int32_t ext_index = calibration_ext_index(ch);
+	int8_t ext_index = calibration_has_ext(ch) ? calibration_ext_index(ch) : -1;
 
 	calibration_ensure_adc_mode(ch);
 	for (uint8_t i = 0; i < CALIBRATION_SAMPLE_COUNT; i++) {
@@ -232,12 +229,11 @@ int32_t calibration_read_converted(calibration_channel_t ch) {
 	return calibration_peek_converted(ch);
 }
 
+/* Internal-channel offset (V_SENS has none: ext only). */
 static int32_t calibration_get_offset(calibration_channel_t ch) {
 	switch (ch) {
 	case CAL_CH_V_TERM:
 		return adc_data.v_term_offset;
-	case CAL_CH_V_SENS:
-		return adc_data.v_sens_ext_offset;
 	case CAL_CH_V_OUT:
 		return adc_data.v_out_offset;
 	case CAL_CH_V_HV:
@@ -253,21 +249,13 @@ static int32_t calibration_get_offset(calibration_channel_t ch) {
 	}
 }
 
-void calibration_zero(calibration_channel_t ch) {
-	int32_t raw, raw_ext;
-
-	calibration_sample_pair(ch, &raw, &raw_ext);
-
+/* Stores the internal-channel offset in adc_data and config_store (no
+ * EEPROM write). Nothing for V_SENS. */
+static void calibration_store_offset(calibration_channel_t ch, int32_t raw) {
 	switch (ch) {
 	case CAL_CH_V_TERM:
 		adc_data.v_term_offset = (uint16_t) raw;
 		config_store.calibration.v_term_offset_mv = (uint16_t) raw;
-		adc_data.v_term_ext_offset = raw_ext;
-		config_store.calibration.v_term_ext_offset = raw_ext;
-		break;
-	case CAL_CH_V_SENS:
-		adc_data.v_sens_ext_offset = raw;
-		config_store.calibration.v_sens_ext_offset = raw;
 		break;
 	case CAL_CH_V_OUT:
 		adc_data.v_out_offset = (uint16_t) raw;
@@ -280,91 +268,26 @@ void calibration_zero(calibration_channel_t ch) {
 	case CAL_CH_I_OUT:
 		adc_data.i_out_offset = (uint16_t) raw;
 		config_store.calibration.i_out_offset_ma = (uint16_t) raw;
-		adc_data.i_out_ext_offset = raw_ext;
-		config_store.calibration.i_out_ext_offset = raw_ext;
 		break;
 	case CAL_CH_I_ISO:
 		adc_data.i_iso_offset = (uint16_t) raw;
 		config_store.calibration.i_iso_offset_ua = (uint16_t) raw;
-		adc_data.i_iso_ext_offset = raw_ext;
-		config_store.calibration.i_iso_ext_offset = raw_ext;
 		break;
 	case CAL_CH_V_IN:
 		adc_data.v_in_offset = (uint16_t) raw;
 		config_store.calibration.v_in_offset_mv = (uint16_t) raw;
 		break;
 	default:
-		return;
+		break;
 	}
-	config_store_store();
 }
 
-void calibration_set_offset_raw(calibration_channel_t ch, int32_t raw_offset, const int32_t *raw_ext_offset) {
-	switch (ch) {
-	case CAL_CH_V_TERM:
-		adc_data.v_term_offset = (uint16_t) raw_offset;
-		config_store.calibration.v_term_offset_mv = (uint16_t) raw_offset;
-		if (raw_ext_offset) {
-			adc_data.v_term_ext_offset = *raw_ext_offset;
-			config_store.calibration.v_term_ext_offset = *raw_ext_offset;
-		}
-		break;
-	case CAL_CH_V_SENS:
-		adc_data.v_sens_ext_offset = raw_offset;
-		config_store.calibration.v_sens_ext_offset = raw_offset;
-		break;
-	case CAL_CH_V_OUT:
-		adc_data.v_out_offset = (uint16_t) raw_offset;
-		config_store.calibration.v_out_offset = (uint16_t) raw_offset;
-		break;
-	case CAL_CH_V_HV:
-		adc_data.v_hv_offset = (uint16_t) raw_offset;
-		config_store.calibration.v_hv_offset = (uint16_t) raw_offset;
-		break;
-	case CAL_CH_I_OUT:
-		adc_data.i_out_offset = (uint16_t) raw_offset;
-		config_store.calibration.i_out_offset_ma = (uint16_t) raw_offset;
-		if (raw_ext_offset) {
-			adc_data.i_out_ext_offset = *raw_ext_offset;
-			config_store.calibration.i_out_ext_offset = *raw_ext_offset;
-		}
-		break;
-	case CAL_CH_I_ISO:
-		adc_data.i_iso_offset = (uint16_t) raw_offset;
-		config_store.calibration.i_iso_offset_ua = (uint16_t) raw_offset;
-		if (raw_ext_offset) {
-			adc_data.i_iso_ext_offset = *raw_ext_offset;
-			config_store.calibration.i_iso_ext_offset = *raw_ext_offset;
-		}
-		break;
-	case CAL_CH_V_IN:
-		adc_data.v_in_offset = (uint16_t) raw_offset;
-		config_store.calibration.v_in_offset_mv = (uint16_t) raw_offset;
-		break;
-	default:
-		return;
-	}
-	config_store_store();
-}
-
-calibration_status_t calibration_set_gain_raw(calibration_channel_t ch, float gain, const float *ext_gain) {
-	if (!calibration_gain_valid(gain))
-		return CALIBRATION_STATUS_ERR;
-	if (ext_gain && !calibration_gain_valid(*ext_gain))
-		return CALIBRATION_STATUS_ERR;
-
+/* Same for the internal-channel gain. */
+static void calibration_store_gain(calibration_channel_t ch, float gain) {
 	switch (ch) {
 	case CAL_CH_V_TERM:
 		adc_data.v_term_gain = gain;
 		config_store.calibration.v_term_gain = gain;
-		if (ext_gain) {
-			adc_data.v_term_ext_gain = *ext_gain;
-			config_store.calibration.v_term_ext_gain = *ext_gain;
-		}
-		break;
-	case CAL_CH_V_SENS:
-		adc_data.v_sens_ext_gain = gain;
-		config_store.calibration.v_sens_ext_gain = gain;
 		break;
 	case CAL_CH_V_OUT:
 		adc_data.v_out_gain = gain;
@@ -377,44 +300,228 @@ calibration_status_t calibration_set_gain_raw(calibration_channel_t ch, float ga
 	case CAL_CH_I_OUT:
 		adc_data.i_out_gain = gain;
 		config_store.calibration.i_out_gain = gain;
-		if (ext_gain) {
-			adc_data.i_out_ext_gain = *ext_gain;
-			config_store.calibration.i_out_ext_gain = *ext_gain;
-		}
 		break;
 	case CAL_CH_I_ISO:
 		adc_data.i_iso_gain = gain;
 		config_store.calibration.i_iso_gain = gain;
-		if (ext_gain) {
-			adc_data.i_iso_ext_gain = *ext_gain;
-			config_store.calibration.i_iso_ext_gain = *ext_gain;
-		}
 		break;
 	case CAL_CH_V_IN:
 		adc_data.v_in_gain = gain;
 		config_store.calibration.v_in_gain = gain;
 		break;
 	default:
-		return CALIBRATION_STATUS_ERR;
+		break;
 	}
+}
+
+static int16_t calibration_to_i16(int32_t v) {
+	return v > 32767 ? 32767 : (v < -32768 ? -32768 : (int16_t) v);
+}
+
+/* Stores an ext offset (raw counts at the range) as input-referred uV and
+ * reloads the conversion. No EEPROM write. */
+static void calibration_store_ext_offset(uint8_t e, uint8_t range, int32_t counts) {
+	config_store.calibration.ext_cal[e][range].offset_uv =
+			calibration_to_i16(ext_range_counts_to_uv(range, counts));
+	ext_range_reload(e, range);
+}
+
+/* Converts a gain in unit per count at the range to the stored trim.
+ * ERR if the gain is not plausible or the trim does not fit (+-32.7 %). */
+static calibration_status_t calibration_ext_trim(uint8_t e, uint8_t range, float gain, int16_t *trim) {
+	float t;
+
+	if (!calibration_gain_valid(gain))
+		return CALIBRATION_STATUS_ERR;
+	t = (gain / ext_range_nominal_gain(e, range) - 1.0f) * 1e5f;
+	if (t > 32767.0f || t < -32768.0f)
+		return CALIBRATION_STATUS_ERR;
+	*trim = (int16_t) (t + (t < 0.0f ? -0.5f : 0.5f));
+	return CALIBRATION_STATUS_OK;
+}
+
+static void calibration_store_ext_trim(uint8_t e, uint8_t range, int16_t trim) {
+	config_store.calibration.ext_cal[e][range].gain_trim = trim;
+	ext_range_reload(e, range);
+}
+
+/* Ranges gain-calibrated in this run, per ext channel (bit = range). */
+static uint8_t calibration_gain_done[EXT_RANGE_CH_COUNT];
+
+void calibration_gain_run_start(calibration_channel_t ch) {
+	int8_t e = calibration_ext_index(ch);
+
+	if (e >= 0)
+		calibration_gain_done[e] = 0;
+}
+
+uint8_t calibration_gain_ranges_done(calibration_channel_t ch) {
+	int8_t e = calibration_ext_index(ch);
+
+	return e < 0 ? 0 : calibration_gain_done[e];
+}
+
+/* Trim of a range that was not calibrated: linear in log2(gain) between
+ * the nearest calibrated neighbours, the nearest one when extrapolating. */
+static int16_t calibration_interpolate_trim(uint8_t e, uint8_t range, uint8_t done) {
+	int8_t lo = -1, hi = -1;
+
+	for (int8_t i = (int8_t) range - 1; i >= 0 && lo < 0; i--)
+		lo = (done >> i) & 1 ? i : -1;
+	for (int8_t i = (int8_t) range + 1; i < EXT_RANGE_COUNT && hi < 0; i++)
+		hi = (done >> i) & 1 ? i : -1;
+	if (lo < 0)
+		return config_store.calibration.ext_cal[e][hi].gain_trim;
+	if (hi < 0)
+		return config_store.calibration.ext_cal[e][lo].gain_trim;
+
+	int32_t t_lo = config_store.calibration.ext_cal[e][lo].gain_trim;
+	int32_t t_hi = config_store.calibration.ext_cal[e][hi].gain_trim;
+	int32_t x = ext_range_log2_gain(range) - ext_range_log2_gain((uint8_t) lo);
+	int32_t w = ext_range_log2_gain((uint8_t) hi) - ext_range_log2_gain((uint8_t) lo);
+	int32_t num = (t_hi - t_lo) * x;
+
+	return (int16_t) (t_lo + (num + (num < 0 ? -w / 2 : w / 2)) / w);
+}
+
+void calibration_gain_fill(calibration_channel_t ch, uint8_t interpolate) {
+	int8_t e = calibration_ext_index(ch);
+	uint8_t done;
+
+	if (e < 0)
+		return;
+	done = calibration_gain_done[e];
+	if (interpolate && done) {
+		for (uint8_t r = 0; r < EXT_RANGE_COUNT; r++) {
+			if (!((done >> r) & 1))
+				calibration_store_ext_trim((uint8_t) e, r, calibration_interpolate_trim((uint8_t) e, r, done));
+		}
+		config_store_store();
+	}
+	calibration_gain_done[e] = 0;
+}
+
+/* Waits until ext channel e runs at range r, settled. 1 on success. */
+static uint8_t calibration_wait_range(uint8_t e, uint8_t r) {
+	for (uint8_t t = 0; t < CALIBRATION_RANGE_WAIT_MS; t++) {
+		if (ext_range_active(e) == r && !ext_range_settling(e))
+			return 1;
+		HAL_Delay(1);
+	}
+	return 0;
+}
+
+/* Zero sweep: offset of every range of ext channel e. A range that does not
+ * settle in time keeps its offset. */
+static void calibration_zero_ext(uint8_t e) {
+	for (uint8_t r = 0; r < EXT_RANGE_COUNT; r++) {
+		int64_t sum = 0;
+
+		ext_range_set(e, r);
+		if (!calibration_wait_range(e, r))
+			continue;
+		for (uint8_t i = 0; i < CALIBRATION_SAMPLE_COUNT; i++) {
+			sum += adc_data.ext_adc_data[e];
+			HAL_Delay(CALIBRATION_EXT_SAMPLE_DELAY_MS);
+		}
+		calibration_store_ext_offset(e, r, (int32_t) (sum / CALIBRATION_SAMPLE_COUNT));
+	}
+	ext_range_apply_mode(statemachine_handle.current_mode);
+}
+
+void calibration_zero(calibration_channel_t ch) {
+	int8_t e = calibration_ext_index(ch);
+
+	if (ch >= CAL_CH_COUNT)
+		return;
+	if (ch != CAL_CH_V_SENS)
+		calibration_store_offset(ch, calibration_read_raw(ch));
+	if (e >= 0)
+		calibration_zero_ext((uint8_t) e);
+	config_store_store();
+}
+
+void calibration_set_offset_raw(calibration_channel_t ch, int32_t raw_offset, const int32_t *raw_ext_offset, uint8_t range) {
+	int8_t e = calibration_ext_index(ch);
+
+	if (ch >= CAL_CH_COUNT || range >= EXT_RANGE_COUNT)
+		return;
+	calibration_store_offset(ch, raw_offset);
+	if (ch == CAL_CH_V_SENS) // ext only: the primary value is the ext one
+		calibration_store_ext_offset((uint8_t) e, range, raw_offset);
+	else if (e >= 0 && raw_ext_offset)
+		calibration_store_ext_offset((uint8_t) e, range, *raw_ext_offset);
+	config_store_store();
+}
+
+calibration_status_t calibration_set_gain_raw(calibration_channel_t ch, float gain, const float *ext_gain, uint8_t range) {
+	int8_t e = calibration_ext_index(ch);
+	const float *g_ext = (ch == CAL_CH_V_SENS) ? &gain : (e >= 0 ? ext_gain : NULL);
+	int16_t trim = 0;
+
+	if (ch >= CAL_CH_COUNT || range >= EXT_RANGE_COUNT || !calibration_gain_valid(gain))
+		return CALIBRATION_STATUS_ERR;
+	if (g_ext && calibration_ext_trim((uint8_t) e, range, *g_ext, &trim) != CALIBRATION_STATUS_OK)
+		return CALIBRATION_STATUS_ERR;
+
+	calibration_store_gain(ch, gain);
+	if (g_ext)
+		calibration_store_ext_trim((uint8_t) e, range, trim);
 	config_store_store();
 	return CALIBRATION_STATUS_OK;
 }
 
-calibration_status_t calibration_set_gain(calibration_channel_t ch, float reference_value) {
+/* Lets ext channel e settle on its auto-ranged range for the applied
+ * reference. The state machine tick is not running inside a blocking
+ * command, so the auto-ranging is stepped here. */
+static void calibration_auto_range(uint8_t e) {
+	uint8_t last = ext_range_active(e);
+	uint8_t stable = 0;
+
+	ext_range_set(e, EXT_RANGE_AUTO);
+	for (uint16_t t = 0; t < CALIBRATION_AUTO_TIMEOUT_TICKS && stable < CALIBRATION_AUTO_STABLE_TICKS; t++) {
+		HAL_Delay(STATEMACHINE_STEP_PERIOD_mS);
+		watchdog_kick();
+		ext_range_step();
+		if (ext_range_settling(e) || ext_range_active(e) != last) {
+			last = ext_range_active(e);
+			stable = 0;
+		} else {
+			stable++;
+		}
+	}
+}
+
+/* Samples and commits the gain at the active range of ext channel e (-1:
+ * none). The reference must be 10..100 % of that range's label. */
+static calibration_status_t calibration_commit_gain(calibration_channel_t ch, float reference_value, int8_t e) {
+	uint8_t internal = ch != CAL_CH_V_SENS;
 	int32_t raw, raw_ext;
 	float gain = 0.0f;
 	float ext_gain = 0.0f;
-	uint8_t has_ext = calibration_ext_index(ch) >= 0;
+	int16_t trim = 0;
+	uint8_t range = 0;
+
+	if (e >= 0) {
+		float label = (float) ext_range_label_value((uint8_t) e, ext_range_active((uint8_t) e));
+		float mag = fabsf(reference_value);
+
+		range = ext_range_active((uint8_t) e);
+		if (mag < label / 10.0f || mag > label)
+			return CALIBRATION_STATUS_RANGE;
+	}
 
 	calibration_sample_pair(ch, &raw, &raw_ext);
+	if (!internal)
+		raw_ext = raw;
 
-	int32_t offset = calibration_get_offset(ch);
-	if (raw != offset)
-		gain = reference_value / (float) (raw - offset);
-
-	if (has_ext) {
-		int32_t ext_offset = calibration_get_ext_offset(ch);
+	if (internal) {
+		int32_t offset = calibration_get_offset(ch);
+		if (raw != offset)
+			gain = reference_value / (float) (raw - offset);
+	}
+	if (e >= 0) {
+		int32_t ext_offset = ext_range_offset_counts((uint8_t) e, range);
 		if (raw_ext != ext_offset)
 			ext_gain = reference_value / (float) (raw_ext - ext_offset);
 	}
@@ -424,48 +531,33 @@ calibration_status_t calibration_set_gain(calibration_channel_t ch, float refere
 	// gain, or (for channels with an ext counterpart) the ext gain, isn't
 	// usable. Both are sampled from the same reference application, so a
 	// bad ext result is just as much a sign that no real second point was
-	// applied as a bad primary result is.
-	if (!calibration_gain_valid(gain) || (has_ext && !calibration_gain_valid(ext_gain)))
+	// applied as a bad primary result is. The range must not have changed
+	// during the sampling.
+	if (internal && !calibration_gain_valid(gain))
+		return CALIBRATION_STATUS_ERR;
+	if (e >= 0 && (ext_range_active((uint8_t) e) != range
+			|| calibration_ext_trim((uint8_t) e, range, ext_gain, &trim) != CALIBRATION_STATUS_OK))
 		return CALIBRATION_STATUS_ERR;
 
-	switch (ch) {
-	case CAL_CH_V_TERM:
-		adc_data.v_term_gain = gain;
-		config_store.calibration.v_term_gain = gain;
-		adc_data.v_term_ext_gain = ext_gain;
-		config_store.calibration.v_term_ext_gain = ext_gain;
-		break;
-	case CAL_CH_V_SENS:
-		adc_data.v_sens_ext_gain = gain;
-		config_store.calibration.v_sens_ext_gain = gain;
-		break;
-	case CAL_CH_V_OUT:
-		adc_data.v_out_gain = gain;
-		config_store.calibration.v_out_gain = gain;
-		break;
-	case CAL_CH_V_HV:
-		adc_data.v_hv_gain = gain;
-		config_store.calibration.v_hv_gain = gain;
-		break;
-	case CAL_CH_I_OUT:
-		adc_data.i_out_gain = gain;
-		config_store.calibration.i_out_gain = gain;
-		adc_data.i_out_ext_gain = ext_gain;
-		config_store.calibration.i_out_ext_gain = ext_gain;
-		break;
-	case CAL_CH_I_ISO:
-		adc_data.i_iso_gain = gain;
-		config_store.calibration.i_iso_gain = gain;
-		adc_data.i_iso_ext_gain = ext_gain;
-		config_store.calibration.i_iso_ext_gain = ext_gain;
-		break;
-	case CAL_CH_V_IN:
-		adc_data.v_in_gain = gain;
-		config_store.calibration.v_in_gain = gain;
-		break;
-	default:
-		return CALIBRATION_STATUS_ERR;
+	calibration_store_gain(ch, gain);
+	if (e >= 0) {
+		calibration_store_ext_trim((uint8_t) e, range, trim);
+		calibration_gain_done[e] |= (uint8_t) (1u << range);
 	}
 	config_store_store();
 	return CALIBRATION_STATUS_OK;
+}
+
+calibration_status_t calibration_set_gain(calibration_channel_t ch, float reference_value) {
+	int8_t e = calibration_ext_index(ch);
+	calibration_status_t status;
+
+	if (ch >= CAL_CH_COUNT)
+		return CALIBRATION_STATUS_ERR;
+	if (e >= 0)
+		calibration_auto_range((uint8_t) e);
+	status = calibration_commit_gain(ch, reference_value, e);
+	if (e >= 0)
+		ext_range_apply_mode(statemachine_handle.current_mode);
+	return status;
 }
