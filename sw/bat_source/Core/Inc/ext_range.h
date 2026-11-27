@@ -72,8 +72,8 @@ uint8_t ext_range_settling(uint8_t ch);
 /** @brief Raw reading at 95 % of full scale or more (or clipped). */
 uint8_t ext_range_overrange(uint8_t ch);
 /**
- * @brief Overrange that counts as OL / over the limit: fixed range or
- * range 0 (an AUTO channel above range 0 only switches down).
+ * @brief Overrange shown as OL: fixed range or range 0 (an AUTO channel
+ * above range 0 only switches down). Protection trips at range 0 only.
  */
 uint8_t ext_range_is_over(uint8_t ch);
 /** @brief Encoder selection of ch: 0 = AUTO, 1..4 = fixed range 0..3. */
