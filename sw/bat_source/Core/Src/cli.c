@@ -258,7 +258,7 @@ const char *cmd_arg_str[] = {
 		"testLCD",
 		"control -- arrows=encoder Enter=OK Esc=ESC Space=OUT(toggle) q=quit",
 		"zeroCal [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN]",
-		"gainCal [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [reference value] -- ext range auto, reference 10..100 % of it",
+		"gainCal [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [reference value] -- ext range = smallest label >= reference, reference 10..100 % of it",
 		"setOffset [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [raw offset] {ext raw offset} {ext range 0-3} (V_SENS: [raw offset] {range})",
 		"setGain [channel: 0=V_TERM,1=V_SENS,2=V_OUT,3=V_HV,4=I_OUT,5=I_ISO,6=V_IN] [gain] {ext gain} {ext range 0-3} (V_SENS: [gain] {range})",
 		"gainCalFill [channel: 0=V_TERM,1=V_SENS,4=I_OUT,5=I_ISO] [interp | skip] -- end a gainCal run, interpolate or keep the ranges not calibrated",

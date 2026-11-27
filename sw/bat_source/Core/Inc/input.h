@@ -79,6 +79,10 @@ void input_encoder_wrap_reset(input_encoder_wrap_t *wrap, int32_t value);
  * input_encoder_read_clamped(). */
 int32_t input_encoder_read_wrapped(input_encoder_wrap_t *wrap, int32_t n);
 
+/* Detent position -> value with 2 significant digits: n * step up to
+ * 10 * step, then 90 detents per decade (10..99 * step * 10^k). */
+float input_encoder_decade_value(int32_t n, float step);
+
 /* Same semantics as gpio_readBtnOk/Esc/Out(): level, non-zero while pressed. */
 uint8_t input_btn_ok(void);
 uint8_t input_btn_esc(void);

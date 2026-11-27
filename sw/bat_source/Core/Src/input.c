@@ -177,3 +177,12 @@ int32_t input_encoder_read_wrapped(input_encoder_wrap_t *wrap, int32_t n) {
 	wrap->prev_raw = raw;
 	return pos;
 }
+
+float input_encoder_decade_value(int32_t n, float step) {
+	if (n < 10)
+		return (float) n * step;
+	n -= 10;
+	for (; n >= 90; n -= 90)
+		step *= 10.0f;
+	return (float) (10 + n) * step;
+}
