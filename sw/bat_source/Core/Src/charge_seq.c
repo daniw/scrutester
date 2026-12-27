@@ -97,7 +97,7 @@ void charge_seq_init(charge_seq_t *s, uint8_t recovery) {
 	// Recovery skips PRECHARGE/CLOSE -- K1 is already closed.
 	s->phase = recovery ? CHG_PHASE_CC_RAMP : CHG_PHASE_PRECHARGE;
 	s->settle_ms = 0;
-	s->stuck_ms = 0;
+	s->no_current_ms = 0;
 	s->advance_requested = 0; // a stale request must not release this run's pause
 	s->precharge_ready = 0;
 	s->low_current_recovery = recovery ? 1 : 0;
@@ -114,6 +114,29 @@ void charge_seq_request_advance(charge_seq_t *s) {
 
 uint8_t charge_seq_awaiting_advance(const charge_seq_t *s) {
 	return s->manual && s->precharge_ready && !s->advance_requested;
+}
+
+/**
+ * @brief No-current check in CC_RAMP/CV, see CTRL_PARAM_CHARGE_REMOVED_ms.
+ * @return 1 = no charge current for long enough, end the charge
+ */
+static uint8_t charge_seq_no_current(charge_seq_t *s, const charge_seq_in_t *in,
+		uint16_t tick_ms) {
+	uint16_t limit_ms = CTRL_PARAM_CHARGE_REMOVED_ms;
+	uint8_t no_current = in->charge_mA < CTRL_PARAM_CHARGE_STUCK_OPEN_MEAS_mA;
+
+	if (s->low_current_recovery) {
+		limit_ms = CTRL_PARAM_CHARGE_STUCK_OPEN_ms;
+		no_current = no_current && s->phase == CHG_PHASE_CC_RAMP
+				&& in->ref_mA > CTRL_PARAM_CHARGE_STUCK_OPEN_REF_mA;
+	}
+	if (!no_current)
+		s->no_current_ms = 0;
+	else if (s->no_current_ms == 0)
+		s->no_current_ms = 1; // first sample: a long tick alone must not trip it
+	else
+		s->no_current_ms = (uint16_t) (s->no_current_ms + tick_ms);
+	return s->no_current_ms >= limit_ms;
 }
 
 charge_seq_action_t charge_seq_step(charge_seq_t *s, const charge_seq_in_t *in,
@@ -140,30 +163,24 @@ charge_seq_action_t charge_seq_step(charge_seq_t *s, const charge_seq_in_t *in,
 			s->settle_ms = (uint16_t) (s->settle_ms + tick_ms);
 		if (s->settle_ms >= CTRL_PARAM_CHARGE_RELAY_SETTLE_ms) {
 			s->phase = CHG_PHASE_CC_RAMP;
-			s->stuck_ms = 0;
+			s->no_current_ms = 0;
 			return CHG_ACT_START_RAMP;
 		}
 		break;
 
 	case CHG_PHASE_CC_RAMP:
-		if (in->isr_phase == CHG_PHASE_CV) {
+		if (in->isr_phase == CHG_PHASE_CV)
 			s->phase = CHG_PHASE_CV;
-			s->stuck_ms = 0;
-			break;
-		}
-		if (in->ref_mA > CTRL_PARAM_CHARGE_STUCK_OPEN_REF_mA
-				&& in->charge_mA < CTRL_PARAM_CHARGE_STUCK_OPEN_MEAS_mA) {
-			if (s->stuck_ms < CTRL_PARAM_CHARGE_STUCK_OPEN_ms)
-				s->stuck_ms = (uint16_t) (s->stuck_ms + tick_ms);
-			if (s->stuck_ms >= CTRL_PARAM_CHARGE_STUCK_OPEN_ms)
-				return CHG_ACT_ABORT_STUCK_OPEN;
-		} else {
-			s->stuck_ms = 0;
-		}
+		if (charge_seq_no_current(s, in, tick_ms))
+			return CHG_ACT_ABORT_NO_CURRENT;
+		break;
+
+	case CHG_PHASE_CV:
+		if (charge_seq_no_current(s, in, tick_ms))
+			return CHG_ACT_ABORT_NO_CURRENT;
 		break;
 
 	case CHG_PHASE_OFF:
-	case CHG_PHASE_CV:
 	default:
 		break;
 	}

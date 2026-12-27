@@ -88,7 +88,7 @@ severity:
         {[HW] Output relay stuck open or slow to close}
         {K1 does not connect the converter to the charger after the close command.}
         {No charge current flows; the charge-current PI integrator would wind up and the loop surge when the path finally closes.}
-        {Detected in the current ramp: reference above \qty{300}{\milli\ampere} for \qty{2}{\second} with less than \qty{20}{\milli\ampere} flowing aborts the charge and locks out re-entry until the charger is removed.}
+        {Less than \qty{20}{\milli\ampere} for \qty{100}{\milli\second} after the relay has closed aborts the charge and locks out re-entry until the charger is removed.}
     \FMEAItemModerate
         {[HW] Output relay stuck closed (welded)}
         {K1 is closed during the precharge.}

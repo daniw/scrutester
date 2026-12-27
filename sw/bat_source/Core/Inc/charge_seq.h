@@ -94,13 +94,13 @@ typedef enum {
 	CHG_ACT_NONE = 0,
 	CHG_ACT_CLOSE_RELAY,        /* command the relay closed and hand over the duty */
 	CHG_ACT_START_RAMP,         /* relay has settled: start current control */
-	CHG_ACT_ABORT_STUCK_OPEN    /* no current although the reference is well up */
+	CHG_ACT_ABORT_NO_CURRENT    /* charger removed or relay stuck open */
 } charge_seq_action_t;
 
 typedef struct {
 	charge_phase_t phase;       /* main-context view of the sequence */
 	uint16_t settle_ms;
-	uint16_t stuck_ms;
+	uint16_t no_current_ms;     /* 0 = current flows */
 	uint8_t manual;             /* single-step test mode, see charge_seq_set_manual() */
 	uint8_t advance_requested;  /* one-shot, set by charge_seq_request_advance() */
 	uint8_t precharge_ready;    /* PRECHARGE's ramp+hold has finished (isr_phase == CLOSE) */
@@ -124,6 +124,7 @@ typedef struct {
  * untouched on every call after that, see charge_seq_set_manual(). */
 void charge_seq_init(charge_seq_t *s, uint8_t recovery);
 
+/* `tick_ms` = real time since the last call. */
 charge_seq_action_t charge_seq_step(charge_seq_t *s, const charge_seq_in_t *in,
 		uint16_t tick_ms);
 

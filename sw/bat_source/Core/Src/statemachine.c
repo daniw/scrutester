@@ -55,7 +55,7 @@ static uint16_t charge_protection_exit_mask;
 static charge_seq_t charge_seq;
 
 /* Set when CHARGE is left for a reason that would simply recur (ESC,
- * protection, BMS fault, stuck-open abort): the IDLE auto-entry rule would
+ * protection, BMS fault, no charge current): the IDLE auto-entry rule would
  * otherwise restart CHARGE on the very next tick while the charger is still
  * connected. Cleared once the charger is removed (see statemachine_step()). */
 static uint8_t charge_lockout;
@@ -70,6 +70,8 @@ static uint8_t charge_done;
 static uint32_t charge_ticks;
 static uint32_t charge_balance_ticks;
 static uint32_t charge_reverse_ticks;
+static uint32_t charge_step_ms; // HAL_GetTick() of the last charge step
+static uint32_t charge_end_ms;  // end-of-charge conditions met for this long
 
 #ifdef CHARGE_DEBUG
 /* One-shot "precharge is done, waiting for chargeNext" notice, since the
@@ -1074,7 +1076,8 @@ static void statemachine_charge_debug_print(uint16_t cell_max) {
 #endif /* CHARGE_DEBUG */
 
 /** @brief CHARGE exit conditions: decides, prints the reason, ends the charge. */
-static void statemachine_charge_exit_step(uint16_t cell_min, uint16_t cell_max) {
+static void statemachine_charge_exit_step(uint16_t cell_min, uint16_t cell_max,
+		uint32_t elapsed_ms) {
 	// Exit conditions. End of charge only counts once current is actually
 	// flowing (CC_RAMP/CV); everything else applies in every phase.
 	uint8_t at_end = charge_seq_may_complete(&charge_seq)
@@ -1085,7 +1088,9 @@ static void statemachine_charge_exit_step(uint16_t cell_min, uint16_t cell_max) 
 		charge_balance_ticks++;
 	uint8_t balance_timeout = charge_balance_ticks
 			>= CTRL_PARAM_CHARGE_BALANCE_TIMEOUT_s * 1000UL / STATEMACHINE_STEP_PERIOD_mS;
-	uint8_t charge_completed = at_end && (balanced || balance_timeout);
+	charge_end_ms = at_end ? charge_end_ms + elapsed_ms : 0;
+	uint8_t charge_completed = charge_end_ms >= CTRL_PARAM_CHARGE_END_HOLD_ms
+			&& (balanced || balance_timeout);
 	uint8_t charge_timeout = ++charge_ticks
 			>= CTRL_PARAM_CHARGE_MAX_TIME_s * 1000UL / STATEMACHINE_STEP_PERIOD_mS;
 	// While recovering from a deep-discharge CUV fault, CUV is exactly the
@@ -1160,6 +1165,10 @@ static void statemachine_step_charge(void) {
 	if (charge_done)
 		return; // finished screen is static, ESC / auto power-off end it
 
+	// Real time: a tick can take longer than 20 ms (display, CLI).
+	uint32_t elapsed_ms = HAL_GetTick() - charge_step_ms;
+	charge_step_ms += elapsed_ms;
+
 	display_update_mode(statemachine_handle.current_mode,
 			statemachine_handle.output_on);
 
@@ -1172,7 +1181,7 @@ static void statemachine_step_charge(void) {
 			.ref_mA = ctrl_main_charge_reference_mA(),
 			.charge_mA = -adc_data.converted.i_out_ext_mA,
 		};
-		switch (charge_seq_step(&charge_seq, &in, STATEMACHINE_STEP_PERIOD_mS)) {
+		switch (charge_seq_step(&charge_seq, &in, (uint16_t) elapsed_ms)) {
 		case CHG_ACT_CLOSE_RELAY:
 			// The relays are normally closed: OUT_SEL_HV low = K1 closed, which
 			// connects the converter output to the charger. The hand-over
@@ -1192,9 +1201,8 @@ static void statemachine_step_charge(void) {
 			printf("CHARGE: relay settled, current ramp started\r\n");
 #endif
 			break;
-		case CHG_ACT_ABORT_STUCK_OPEN:
-			printf("CHARGE exit: no charge current although the reference is up "
-					"(relay stuck open, or charger gone)\r\n");
+		case CHG_ACT_ABORT_NO_CURRENT:
+			printf("CHARGE exit: no charge current (charger removed, or relay stuck open)\r\n");
 			statemachine_charge_lockout();
 			statemachine_switchtoIdle();
 			return;
@@ -1234,7 +1242,7 @@ static void statemachine_step_charge(void) {
 	statemachine_charge_debug_print(cell_max);
 #endif
 
-	statemachine_charge_exit_step(cell_min, cell_max);
+	statemachine_charge_exit_step(cell_min, cell_max, elapsed_ms);
 }
 
 static void statemachine_charge_reset_timers(void) {
@@ -1242,6 +1250,8 @@ static void statemachine_charge_reset_timers(void) {
 	charge_ticks = 0;
 	charge_reverse_ticks = 0;
 	charge_balance_ticks = 0;
+	charge_step_ms = HAL_GetTick();
+	charge_end_ms = 0;
 }
 
 /**

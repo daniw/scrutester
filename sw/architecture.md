@@ -402,16 +402,21 @@ therefore open-loop and only as accurate as `V_IN` (low-passed, `v_in_filt`
 in `adc.c`: single raw samples are up to ~1 V off and rang the output LC at
 8.3 kHz) and the duty model, which is
 why the target is `CTRL_PARAM_CHARGE_PRECHARGE_RATIO` (98 %; OUT_LV lands ~1.8 % above the target, bench) and not 100 %: no
-current may flow back into the charger. A stuck-open relay is detected in
-`CC_RAMP` (reference above `CTRL_PARAM_CHARGE_STUCK_OPEN_REF_mA` for
-`…_ms` with less than `…_MEAS_mA` flowing) and aborts the charge.
+current may flow back into the charger. A removed charger or a
+stuck-open relay ends the charge in `CC_RAMP`/`CV` when less than
+`CTRL_PARAM_CHARGE_STUCK_OPEN_MEAS_mA` (20 mA) flows for `CTRL_PARAM_CHARGE_REMOVED_ms`
+(100 ms, real time): the converter otherwise keeps the open terminals live (6.6 s
+on the bench). CUV recovery starts from 0 A, so there only in `CC_RAMP`, above
+`…_STUCK_OPEN_REF_mA` and after `…_STUCK_OPEN_ms`.
 The charge also exits when ext `I_OUT` reverses (> `CTRL_PARAM_CHARGE_REVERSE_mA` for
 `CTRL_PARAM_CHARGE_REVERSE_ms`, `CC_RAMP`/`CV` only), because after the charger is
 removed the converter keeps `V_TERM` up from the pack.
 
-The end-of-charge exit is only evaluated in `CC_RAMP`/`CV`; supply drop, BMS
+The end-of-charge exit is only evaluated in `CC_RAMP`/`CV` and must hold for
+`CTRL_PARAM_CHARGE_END_HOLD_ms` (1 s), so a removed charger is not taken for a
+finished charge; supply drop, BMS
 fault, ESC and protection exits apply in every phase. ESC, protection, BMS-fault
-and stuck-open exits set a **lockout** so IDLE does not restart
+and no-current exits set a **lockout** so IDLE does not restart
 CHARGE on the next tick; it is cleared when the charger is removed
 (`v_term_ext_mv` < `CTRL_PARAM_CHARGE_START_VIN_LOW_mV`). `charge_percentage`
 is set to 100 % and the accumulator reset only on true completion.
@@ -768,7 +773,7 @@ and CHARGE is not auto-entered. `EXT_ADC_DEBUG` prints the values per channel.
 | `vout_region.c` | HAL-free full-range region choice, region transition steps, burst plan (host-tested) |
 | `balancing.c` | Cell balancing mask written to the BMS every tick |
 | `emc_monitor.c` | EMI-mode EMC immunity monitor (`EMI_DEBUG`); criteria in `emc_param.h` |
-| `charge_seq.c` | HAL-free CHARGE start sequencing: duty formulas, PRECHARGE ramp, phase stepper, stuck-open detector (host-tested) |
+| `charge_seq.c` | HAL-free CHARGE start sequencing: duty formulas, PRECHARGE ramp, phase stepper, no-current detector (host-tested) |
 | `ctrl_PID_control.c` | Generic PI with integrator-clamping anti-windup |
 | `adc.c` | ADC config per mode, scaling, ISR conversion + snapshot |
 | `protection.c` | OVP/OCP and temperature supervision |

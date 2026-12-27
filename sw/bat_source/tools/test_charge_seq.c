@@ -157,33 +157,40 @@ static void test_phase_stepper(void) {
 	CHECK(step(&s, CHG_PHASE_CLOSE, 0, 0) == CHG_ACT_START_RAMP);
 	CHECK(charge_seq_may_complete(&s));
 
-	/* Reference low or current flowing: never abort. */
-	for (int i = 0; i < 500; i++)
-		CHECK(step(&s, CHG_PHASE_CC_RAMP, 200, 0) == CHG_ACT_NONE);
+	/* Current flowing: never abort. */
 	for (int i = 0; i < 500; i++)
 		CHECK(step(&s, CHG_PHASE_CC_RAMP, 800, 400) == CHG_ACT_NONE);
 
-	/* Reference up, no current: abort after 2 s, not before. */
+	/* No current, any reference: abort after 100 ms, not before. */
 	int n = 0;
-	while (step(&s, CHG_PHASE_CC_RAMP, 400, 5) != CHG_ACT_ABORT_STUCK_OPEN)
+	while (step(&s, CHG_PHASE_CC_RAMP, 100, 5) != CHG_ACT_ABORT_NO_CURRENT)
 		CHECK(++n < 1000);
-	CHECK(n == 99);
+	CHECK(n == 5);
 
 	/* A single tick with current restarts the timer. */
 	charge_seq_init(&s, 0);
 	step(&s, CHG_PHASE_CLOSE, 0, 0);
 	for (int i = 0; i < 5; i++) step(&s, CHG_PHASE_CLOSE, 0, 0);
-	for (int i = 0; i < 90; i++)
+	for (int i = 0; i < 4; i++)
 		CHECK(step(&s, CHG_PHASE_CC_RAMP, 400, 0) == CHG_ACT_NONE);
 	CHECK(step(&s, CHG_PHASE_CC_RAMP, 400, 100) == CHG_ACT_NONE);
-	for (int i = 0; i < 90; i++)
+	for (int i = 0; i < 4; i++)
 		CHECK(step(&s, CHG_PHASE_CC_RAMP, 400, 0) == CHG_ACT_NONE);
 
-	/* CV: no stuck detection, may still complete. */
-	CHECK(step(&s, CHG_PHASE_CV, 1000, 0) == CHG_ACT_NONE);
+	/* CV: tapered current is fine, no current aborts too. */
 	for (int i = 0; i < 500; i++)
-		CHECK(step(&s, CHG_PHASE_CV, 1000, 0) == CHG_ACT_NONE);
+		CHECK(step(&s, CHG_PHASE_CV, 50, 40) == CHG_ACT_NONE);
 	CHECK(charge_seq_may_complete(&s));
+	n = 0;
+	while (step(&s, CHG_PHASE_CV, 1000, 0) != CHG_ACT_ABORT_NO_CURRENT)
+		CHECK(++n < 1000);
+	CHECK(n == 5);
+
+	/* One low sample after a long tick must not abort. */
+	charge_seq_in_t low = { CHG_PHASE_CV, 1000, 0 };
+	CHECK(step(&s, CHG_PHASE_CV, 1000, 400) == CHG_ACT_NONE);
+	CHECK(charge_seq_step(&s, &low, 500) == CHG_ACT_NONE);
+	CHECK(charge_seq_step(&s, &low, 500) == CHG_ACT_ABORT_NO_CURRENT);
 }
 
 /* Single-step bench test mode: holds after precharge until released. */
@@ -264,7 +271,7 @@ static void test_ordering(void) {
 }
 
 /* Deep-discharge/CUV recovery entry: skips PRECHARGE/CLOSE, starts directly
- * in CC_RAMP, same stuck-open behavior as a normal charge from there. */
+ * in CC_RAMP, slower no-current check as it starts from 0 A. */
 static void test_low_current_recovery(void) {
 	charge_seq_t s = {0}; // manual must start at 0: see charge_seq_init()'s doc comment
 	charge_seq_init(&s, 1);
@@ -272,17 +279,16 @@ static void test_low_current_recovery(void) {
 	CHECK(s.low_current_recovery);
 	CHECK(charge_seq_may_complete(&s)); // no need to wait for PRECHARGE/CLOSE first
 
-	/* Reference low or current flowing: never abort, same as a normal charge
-	 * already past CLOSE. */
+	/* Reference low: never abort. */
 	for (int i = 0; i < 500; i++)
 		CHECK(step(&s, CHG_PHASE_CC_RAMP, 200, 0) == CHG_ACT_NONE);
 
 	/* Stuck-open detection still applies (relay stuck open, or charger gone
 	 * mid-recovery, is just as real a fault here). */
 	int n = 0;
-	while (step(&s, CHG_PHASE_CC_RAMP, 400, 5) != CHG_ACT_ABORT_STUCK_OPEN)
+	while (step(&s, CHG_PHASE_CC_RAMP, 400, 5) != CHG_ACT_ABORT_NO_CURRENT)
 		CHECK(++n < 1000);
-	CHECK(n == 99);
+	CHECK(n == 100);
 
 	/* A fresh charge_seq_init() (the normal-charge path) clears the flag. */
 	charge_seq_init(&s, 0);

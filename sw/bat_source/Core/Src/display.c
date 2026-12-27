@@ -730,6 +730,10 @@ void display_show_charge_done(const char *msg, uint8_t error) {
 }
 
 static void update_charge(uint8_t output_active) {
+	static uint8_t downsample = 0;
+	if (downsample++ < 10)
+		return;
+	downsample = 0;
 	const menu_entry_t *entry = menu_entry_for_mode(STATEMACHINE_MODE_CHARGE);
 	if (entry == NULL)
 		return;

@@ -171,6 +171,9 @@
 // C/20 for the 4.5Ah pack. Placeholder needing bench tuning, like the other
 // charge params.
 #define CTRL_PARAM_CHARGE_TAPER_CURRENT_mA 100
+// End of charge must hold this long: longer than CTRL_PARAM_CHARGE_REMOVED_ms,
+// else a removed charger counts as "finished, 100 %".
+#define CTRL_PARAM_CHARGE_END_HOLD_ms 1000
 // Max cell spread for a regular end of charge.
 #define CTRL_PARAM_CHARGE_CELL_SPREAD_mV 50
 // End of charge despite a larger spread after this long at end voltage/taper.
@@ -238,9 +241,12 @@
 // recorded and printed (bench aid for tuning PRECHARGE_RATIO/RELAY_SETTLE_ms).
 #define CTRL_PARAM_CHARGE_PEAK_WINDOW_s 0.4F
 
-// Abort when the current reference is above ..._REF_mA but less than
-// ..._MEAS_mA actually flows for ..._ms: the charge path is open (relay
-// stuck open, charger gone) and the PI integrator would only wind up.
+// No charge current: charger removed (the converter keeps the open terminals
+// live) or relay stuck open. Exit when less than ..._MEAS_mA flows for
+// ..._REMOVED_ms (CC_RAMP/CV).
+#define CTRL_PARAM_CHARGE_REMOVED_ms 100
+// CUV recovery (starts from 0 A): only above ..._REF_mA and after
+// ..._STUCK_OPEN_ms, CC_RAMP only.
 #define CTRL_PARAM_CHARGE_STUCK_OPEN_REF_mA 300
 #define CTRL_PARAM_CHARGE_STUCK_OPEN_MEAS_mA 20
 #define CTRL_PARAM_CHARGE_STUCK_OPEN_ms 2000
