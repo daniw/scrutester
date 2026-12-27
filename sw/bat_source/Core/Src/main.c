@@ -229,7 +229,8 @@ int main(void)
   /* Infinite loop */
   while (1)
   {
-	  watchdog_kick();
+	  if (ctrl_main_isr_alive())
+		  watchdog_kick();
 
 	  cli_loop();
 	  error_Work();

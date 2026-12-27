@@ -354,6 +354,21 @@ void ctrl_main_stop_control(void) {
 	hrtim_disable(HRTIM_CHANNEL_ALL);
 }
 
+static volatile uint32_t isr_ticks; // control ISR runs, see ctrl_main_isr_alive()
+
+/**
+ * @brief Watchdog gate, called from the main loop.
+ * @return 0 while a controller is active and its ISR has not run since the last call
+ */
+uint8_t ctrl_main_isr_alive(void) {
+	static uint32_t last;
+	uint32_t now = isr_ticks;
+	uint8_t alive = ctrl_main_handle.mode == CTRL_MODE_OFF || now != last;
+
+	last = now;
+	return alive;
+}
+
 /**
  * Main control task
  */
@@ -366,6 +381,7 @@ void ctrl_main_stop_control(void) {
  * control loop.
  */
 void ctrl_main_ctrl(const ADC_CONVERTED_DATA *meas) {
+	isr_ticks++;
 	switch (ctrl_main_handle.mode) {
 
 	case CTRL_MODE_60V:

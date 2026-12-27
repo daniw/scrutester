@@ -87,6 +87,7 @@ void ctrl_main_start_ctrl(ctrl_mode_t mode);
  * function does not touch any relay GPIO itself. */
 void ctrl_main_start_ctrl_charge_low_current(void);
 void ctrl_main_ctrl(const ADC_CONVERTED_DATA *meas);
+uint8_t ctrl_main_isr_alive(void);
 void ctrl_main_stop_control(void);
 void ctrl_main_apply_reference(ctrl_mode_t mode, uint16_t reference_poti_count);
 uint16_t ctrl_main_poti_max(ctrl_mode_t mode);

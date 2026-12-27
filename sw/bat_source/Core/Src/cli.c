@@ -266,7 +266,7 @@ const char *cmd_arg_str[] = {
 		"flashIcons",
 		"pProt -- print protection status per source",
 		"set1ARef [12-bit DAC value]",
-		"wdtTest -- hang the main loop on purpose; the watchdog should reset the board in ~2 s"
+		"wdtTest [isr] -- hang the main loop (or stop the control ISR) on purpose; the watchdog should reset the board in ~2 s"
 #ifdef EMI_DEBUG
 		,
 		"emcReport -- EMC monitor summary per channel"
@@ -1532,9 +1532,15 @@ void cmd_flashIcons(void) {
  * Bench check for the watchdog: spins without kicking it, so the board must
  * reset within WATCHDOG_TIMEOUT_MS and the next boot reports a watchdog reset.
  * The control ISR keeps running meanwhile, same as in a real main-loop hang.
+ * With an argument: stops the control ISR instead, resets once a mode runs.
  */
 void cmd_wdtTest(void) {
 	CLI_DEBUG_ONLY();
+	if (number_of_args == 1) {
+		HAL_NVIC_DisableIRQ(DMA1_Channel2_IRQn); // ADC1
+		printf("Control ISR stopped, expecting a reset ~%u ms after a mode starts\r\n", (unsigned) WATCHDOG_TIMEOUT_MS);
+		return;
+	}
 	printf("Hanging main loop, expecting a watchdog reset in ~%u ms ...\r\n", (unsigned) WATCHDOG_TIMEOUT_MS);
 	// Let the message drain before we stop servicing anything.
 	HAL_Delay(50);

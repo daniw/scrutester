@@ -219,9 +219,9 @@ severity:
     \begin{FMEATable}
     \FMEAItemCritical
         {[FW] Watchdog does not catch every firmware hang}
-        {The independent watchdog (\texttt{watchdog.c}, \qty{2}{\second} nominal, less with the LSI tolerance) is started after the boot initialisation and kicked unconditionally once per main-loop pass. A dead control-loop interrupt (e.g.\ a missing \ac{ADC} trigger) with a running main loop is not detected, nor is a hang during boot.}
-        {With a dead control interrupt the converter keeps switching at its last duty, unregulated, while the \ac{UI} looks normal. A main-loop hang leaves the output regulated to the last set-point for up to the watchdog timeout.}
-        {A main-loop hang resets the microcontroller (bench-verified with \texttt{wdtTest}); fault handlers switch the power stage off before halting; per-mode protection limits act while the main loop runs; the \ac{BMS}'s autonomous protection and the \ac{OVP} crowbar/dead-time hardware stay active with an unresponsive microcontroller. \textbf{Recommendation}: kick only when the control-loop interrupt counter has advanced.}
+        {The independent watchdog (\texttt{watchdog.c}, \qty{2}{\second} nominal, less with the LSI tolerance) is started after the boot initialisation and kicked once per main-loop pass, while a controller is active only if the control-loop interrupt has run since the last pass. A hang during boot is not detected.}
+        {With a dead control interrupt the converter keeps switching at its last duty, unregulated, for up to the watchdog timeout. A main-loop hang leaves the output regulated to the last set-point for up to the watchdog timeout.}
+        {A main-loop hang resets the microcontroller (bench-verified with \texttt{wdtTest}); fault handlers switch the power stage off before halting; per-mode protection limits act while the main loop runs; the \ac{BMS}'s autonomous protection and the \ac{OVP} crowbar/dead-time hardware stay active with an unresponsive microcontroller.}
     \FMEAItemModerate
         {[FW] EEPROM calibration/config corruption}
         {The header, \texttt{hardware\_data}, \texttt{calibration} and \texttt{gains} blocks each carry a CRC32 (\texttt{config\_store.c}).}
