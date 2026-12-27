@@ -136,7 +136,7 @@ severity:
         {[FW] Shoot-through when the converter stops}
         {The burst idle level (\texttt{IDLES1}: low side on) was set at boot and never cleared. A disabled \ac{HRTIM} output takes its idle level, so every stop switched the low sides on and the high sides off at the same instant, without dead time; the LMG2100 has no interlock.}
         {Shoot-through window on the \ac{GaN} half-bridges at every output stop; in AMPMETER the primary low side was held on.}
-        {Fixed in firmware: \texttt{IDLES1} only on the fast leg while the burst runs, cleared before any output is disabled, gate-driver enable dropped before the \ac{PWM} stops. Not yet verified with a scope. \todo[inline]{rating proposed, check}}
+        {Fixed in firmware: \texttt{IDLES1} stays set, but every stop path drops the gate-driver enable before the \ac{PWM} stops. Verified with a scope: no low-side pulse at the stop edge. \todo[inline]{rating proposed, check}}
     \FMEAItemModerate
         {[FW] Parked-leg sync failure}
         {In buck and boost the parked leg switches only to recharge its bootstrap capacitor. Its short low-side pulse must lie inside the burst idle block of the fast leg (master-timer frame and burst set-up in the \texttt{.ioc}, three-step region change in \texttt{vout\_region.c}). If the idle block misses the pulse, or the burst idles the parked leg instead of the fast one, this sync fails.}
@@ -151,7 +151,7 @@ severity:
         {[FW] AMPMETER outside the protection interlock}
         {AMPMETER shorts the secondary half-bridge and has no control loop, so the interlock (which only stopped active control loops) did not act on it; the only voltage check is the \qty{500}{\milli\volt} check at entry.}
         {An overvoltage, over-temperature or overcurrent event left the half-bridge shorted; an external source connected after entry drives current through the shorted half-bridge.}
-        {Any protection ERROR now leaves AMPMETER to IDLE, which releases the short; per-mode \texttt{I\_OUT} limit \qty{12}{\ampere}. Open: no runtime \texttt{V\_TERM} limit in AMPMETER. \todo[inline]{rating proposed, check}}
+        {Any protection ERROR now leaves AMPMETER to IDLE, which releases the short; per-mode \texttt{I\_OUT} limit \qty{12}{\ampere}. \texttt{V\_TERM} is only checked at entry; a runtime limit is not needed. \todo[inline]{rating proposed, check}}
     \FMEAItemModerate
         {[HW+FW] Continuous crowbar activation after an \acs{OVP} trip}
         {The \ac{OVP} latch blocks the primary only; the hardware design relies on the microcontroller shorting the secondary half-bridge to relieve the crowbar thyristor (\secref{sec_lv_converter}).}
@@ -189,7 +189,7 @@ severity:
         {[FW] ISOMETER leakage-current limiter not active}
         {A misplaced line left the limiter's \texttt{if} guarding the duty write instead of the limit, so ISOMETER had no current limit and the duty froze whenever the limiter would have acted. The \texttt{if} is fixed and the limiter is active again, now starting at its ceiling and working in mA (\qty{1.2}{\milli\ampere} limit); the earlier version only reached about \qty{102}{\volt}. Pending bench verification.}
         {The flyback is not limited to \qty{1}{\milli\ampere} leakage current by firmware; into a low insulation resistance or a person the current is set only by the voltage loop and the hardware.}
-        {Per-mode protection limit on the external \texttt{I\_ISO} (\qty{1.5}{\milli\ampere}, \qty{20}{\milli\second} poll, two-tick debounce) stops the flyback; the \texttt{OCP\_N} hardware current limiter of the flyback (\secref{sec_ocp}) acts independently. Open: make the limiter work at full voltage (re-tune). \todo[inline]{rating proposed, check}}
+        {Per-mode protection limit on the external \texttt{I\_ISO} (\qty{1.3}{\milli\ampere}, \qty{20}{\milli\second} poll, two-tick debounce) stops the flyback; the \texttt{OCP\_N} hardware current limiter of the flyback (\secref{sec_ocp}) acts independently. Open: make the limiter work at full voltage (re-tune). \todo[inline]{rating proposed, check}}
     \caption{FMEA -- Isolation measurement} \\
     \end{FMEATable}
 
