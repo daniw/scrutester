@@ -738,7 +738,9 @@ void statemachine_step(void) {
 		break;
 
 	case STATEMACHINE_MODE_ISOMETER:
+#ifdef DEBUG
 		ctrl_main_hv_limit_log();
+#endif
 		/* fall through */
 	case STATEMACHINE_MODE_60V_OUT:
 	case STATEMACHINE_MODE_10A_OUT:

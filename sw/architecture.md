@@ -283,7 +283,7 @@ tick to the lowest of `CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH` (0.25), 5.6 V / V_IN
 removed) and 0.9 * Vr / (Vr + V_IN) with Vr = V_HV / 30 (core demagnetises
 within the off-time). At V_HV = 0 the limit is 0 and the converter starts on the
 HRTIM minimum pulse (0.94 %). A change of the lowest limit is printed on the CLI
-(`ctrl_main_hv_limit_log()`, polled every statemachine tick).
+in `DEBUG` builds (CubeIDE Debug configuration; `ctrl_main_hv_limit_log()`, polled every statemachine tick).
 
 **Parked-leg sync and pulse skipping** (60V, 10A and RESISTANCE_1A/1mA modes,
 `VOUT_SYNC_BURST_DISABLE` in `debug.h` removes it). The parked leg's 1.5 % low pulse used
