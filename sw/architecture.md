@@ -358,7 +358,7 @@ zero, which is the *maximum*-current end. The start is therefore a sequence
 
 | Phase | Output relay K1 | What runs |
 |-------|-----------------|-----------|
-| `PRECHARGE` | open (`OUT_SEL_HV`=1; K2 also open, `OUT_SEL_ISO`=1) | Converter as an **open-loop boost**: PRIM ramps `CTRL_PARAM_CHARGE_PRECHARGE_PRIM_START_FRACTION` (0.1) → full duty over `CTRL_PARAM_CHARGE_PRECHARGE_PRIM_RAMP_s` (0.2 s) with SEK held at `CTRL_PARAM_CHARGE_PRECHARGE_SEK_DUTY_MIN` (0.015), then the SEK duty follows `D = 1 − 0.985·V_in/V_ref` (clamped to `_SEK_DUTY_MIN`/`_MAX`, own copies of the 60V boost limits) with `V_ref` ramped to `CTRL_PARAM_CHARGE_PRECHARGE_RATIO` (0.98) × the latched charger voltage over `CTRL_PARAM_CHARGE_PRECHARGE_SEK_RAMP_s` (0.2 s), then a `CTRL_PARAM_CHARGE_PRECHARGE_HOLD_s` (0.2 s) hold. The start in `ctrl_main_start_ctrl()` writes the first ramp tick's duties (`charge_precharge_start()`), so there is no duty step. |
+| `PRECHARGE` | open (`OUT_SEL_HV`=1; K2 also open, `OUT_SEL_ISO`=1) | Converter as an **open-loop boost**: PRIM ramps `CTRL_PARAM_CHARGE_PRECHARGE_PRIM_START_FRACTION` (0.1) → full duty over `CTRL_PARAM_CHARGE_PRECHARGE_PRIM_RAMP_s` (0.2 s) with SEK held at `CTRL_PARAM_CHARGE_PRECHARGE_SEK_DUTY_MIN` (0.015), then the SEK duty follows `D = 1 − 0.985·V_in/V_ref` (clamped to `_SEK_DUTY_MIN`/`_MAX`, own copies of the 60V boost limits) with `V_ref` ramped to `CTRL_PARAM_CHARGE_PRECHARGE_RATIO` (0.97) × the latched charger voltage over `CTRL_PARAM_CHARGE_PRECHARGE_SEK_RAMP_s` (0.2 s), then a `CTRL_PARAM_CHARGE_PRECHARGE_HOLD_s` (0.2 s) hold. The start in `ctrl_main_start_ctrl()` writes the first ramp tick's duties (`charge_precharge_start()`), so there is no duty step. |
 | `CLOSE` | commanded closed (`OUT_SEL_HV`=0), wait `CTRL_PARAM_CHARGE_RELAY_SETTLE_ms` (100 ms) | ISR holds the duties. At the command the SEK duty is set to `D0 = 1 − 0.985·V_in/(PRECHARGE_RATIO·V_term)`, the same target as in PRECHARGE (a step to 100 % fed ~40 mA back into the charger for 1.6 s), and the CC PI is preloaded to `0.985 − D0`. |
 | `CC_RAMP` | closed | Charge-current loop; the reference ramps 0 → `CTRL_PARAM_CHARGE_CURRENT_mA` over `CTRL_PARAM_CHARGE_RAMP_s` (5 s). |
 | `CV` | closed | Constant-voltage tail (below). |
@@ -401,7 +401,7 @@ persists across CHARGE (re-)starts until `chargeStep 0`.
 therefore open-loop and only as accurate as `V_IN` (low-passed, `v_in_filt`
 in `adc.c`: single raw samples are up to ~1 V off and rang the output LC at
 8.3 kHz) and the duty model, which is
-why the target is `CTRL_PARAM_CHARGE_PRECHARGE_RATIO` (98 %; OUT_LV lands ~1.8 % above the target, bench) and not 100 %: no
+why the target is `CTRL_PARAM_CHARGE_PRECHARGE_RATIO` (97 %; OUT_LV lands 1-2 % above the target, bench) and not 100 %: no
 current may flow back into the charger. A removed charger or a
 stuck-open relay ends the charge in `CC_RAMP`/`CV` when less than
 `CTRL_PARAM_CHARGE_STUCK_OPEN_MEAS_mA` (20 mA) flows for `CTRL_PARAM_CHARGE_REMOVED_ms`

@@ -78,12 +78,12 @@ severity:
         {[HW+FW] Charge-start inrush across the output relay}
         {The output relay (K1, normally closed) used to close onto a running converter whose output node was not at the charger voltage, and the charge-current loop started near the maximum-current duty.}
         {Current pulse into the converter output capacitors and the battery at the start of every charge; trips the \ac{BMS} charge-overcurrent protection, stresses the relay contacts (a welded relay has been seen on one unit).}
-        {Multi-phase start (\texttt{charge\_seq.c}): relay open and converter run as an open-loop boost to 98\,\% of the charger voltage, relay closed with the output held at this target, current reference ramped from \qty{0}{\ampere} over \qty{5}{\second}. The peak current after the close command is printed for bench tuning. Validated on hardware.}
+        {Multi-phase start (\texttt{charge\_seq.c}): relay open and converter run as an open-loop boost to 97\,\% of the charger voltage, relay closed with the output held at this target, current reference ramped from \qty{0}{\ampere} over \qty{5}{\second}. The peak current after the close command is printed for bench tuning. Validated on hardware.}
     \FMEAItemModerate
         {[HW+FW] Converter output node not measured during precharge}
         {\texttt{OUT\_LV}, behind the relay, has no \ac{ADC} channel: \texttt{V\_OUT}, \texttt{V\_TERM} and \texttt{I\_OUT} are all on the jack side. The precharge duty is computed open-loop from \texttt{V\_IN}.}
         {Model error (V\_IN accuracy, dead time, unloaded-boost assumption) leaves \texttt{OUT\_LV} off target when the relay closes: residual inrush if too low, reverse current into the charger if too high.}
-        {The target is 98\,\% rather than 100\,\% of the charger voltage, all ramps are slow, and the ratio and relay settle time are tunable constants. Recommendation: add an \texttt{OUT\_LV} divider on a spare \ac{ADC} channel to close the loop.}
+        {The target is 97\,\% rather than 100\,\% of the charger voltage, all ramps are slow, and the ratio and relay settle time are tunable constants. Recommendation: add an \texttt{OUT\_LV} divider on a spare \ac{ADC} channel to close the loop.}
     \FMEAItemModerate
         {[HW] Output relay stuck open or slow to close}
         {K1 does not connect the converter to the charger after the close command.}

@@ -216,8 +216,9 @@
 
 // Target for the converter output node in PRECHARGE and CLOSE, as a fraction of
 // the charger voltage. Must stay below the charger: no current back into it.
-// Open loop lands ~1.8 % above the target (bench).
-#define CTRL_PARAM_CHARGE_PRECHARGE_RATIO 0.98F
+// Open loop lands 1-2 % above the target (bench); at 0.98 the current ripple
+// just touched 0 A with a 23.5 V charger.
+#define CTRL_PARAM_CHARGE_PRECHARGE_RATIO 0.97F
 // PRIM duty ramp (PRIM_START_FRACTION -> full, like the 60V boost start),
 // then the SEK duty ramp towards the target, then a hold before the relay
 // is closed. SEK duty range of the open-loop boost, own copy of the 60V
