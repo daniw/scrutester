@@ -737,9 +737,11 @@ void statemachine_step(void) {
 		statemachine_idle_step();
 		break;
 
+	case STATEMACHINE_MODE_ISOMETER:
+		ctrl_main_hv_limit_log();
+		/* fall through */
 	case STATEMACHINE_MODE_60V_OUT:
 	case STATEMACHINE_MODE_10A_OUT:
-	case STATEMACHINE_MODE_ISOMETER:
 		statemachine_output_step();
 		/* fall through to update display !! */
 	case STATEMACHINE_MODE_RESISTANCE_1A:

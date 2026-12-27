@@ -909,6 +909,21 @@ void ctrl_main_charge_cv_step(uint16_t cell_max_mV) {
 			(uint32_t) (ctrl_pi_charge_voltage.action * 1000.0F);
 }
 
+static volatile hv_limit_source_t hv_limit_source = HV_LIMIT_DEMAG; // set by the ISR
+
+/** @brief Prints a change of the HV duty limit source. Main context only. */
+void ctrl_main_hv_limit_log(void) {
+	static const char *const names[] = { "fixed", "5.6V/V_IN", "demag" };
+	static hv_limit_source_t printed = HV_LIMIT_DEMAG; // the source at V_HV = 0
+	hv_limit_source_t source = hv_limit_source;
+
+	if (source == printed)
+		return;
+	printf("HV duty limit: %s -> %s (V_HV=%ldmV, V_IN=%ldmV)\r\n", names[printed],
+			names[source], adc_data.converted.v_hv, adc_data.converted.v_in);
+	printed = source;
+}
+
 static void ctrl_voltage_hv(int32_t voltage_meas_mV,
 		int32_t voltage_meas_accurate_mV, int32_t current_meas_iso_uA,
 		int32_t v_in_mV) {
@@ -916,8 +931,11 @@ static void ctrl_voltage_hv(int32_t voltage_meas_mV,
 	ctrl_apply_ramped_ref(&ctrl_pi_voltage_hv,
 			ctrl_main_handle.voltage_iso_reference_V, 10.0F);
 
+	hv_limit_source_t source;
 	// Voltage PI only: the limiter's headroom scales with its own sat limit.
-	ctrl_pi_voltage_hv.sat_limit_high = hv_duty_limit(v_in_mV, voltage_meas_mV);
+	ctrl_pi_voltage_hv.sat_limit_high = hv_duty_limit(v_in_mV, voltage_meas_mV,
+			&source);
+	hv_limit_source = source;
 	ctrl_PID_controller_execute(&ctrl_pi_voltage_hv, voltage_meas_mV / 1000.0F,
 			voltage_meas_accurate_mV / 1000.0F);
 

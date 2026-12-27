@@ -110,6 +110,8 @@ void ctrl_main_charge_start_ramp(void);
 void ctrl_main_charge_cv_step(uint16_t cell_max_mV);
 /* RESISTANCE_1mA outer loop (I_ISO -> buck setpoint), every statemachine tick. */
 void ctrl_main_res_1mA_step(void);
+/* ISOMETER, statemachine tick: prints when the HV duty limit source changes. */
+void ctrl_main_hv_limit_log(void);
 /* 60V mode bench diagnostics: region (0 buck, 1 4sw, 2 boost), number of
  * region changes, last V_ref/V_in ratio. */
 void ctrl_main_vout_diag(uint8_t *region, uint32_t *changes, float *ratio);

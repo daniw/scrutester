@@ -108,7 +108,7 @@
 
 #define CTRL_PARAM_HV_VOLTAGE_P 0.001F
 #define CTRL_PARAM_HV_VOLTAGE_I (0.1F/CTRL_FREQ)
-#define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH 0.2F
+#define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH 0.25F
 #define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_LOW 0.0F
 // Further duty limits, see hv_duty_limit().
 #define CTRL_PARAM_HV_DUTY_VBAT_V 5.6F // V_bat * duty; valid for CTRL_PARAM_SW_FREQ_HV
@@ -122,7 +122,7 @@
 // Limiter headroom (see CTRL_PARAM_LIMITER_HEADROOM): 0.05 duty. The HV
 // voltage P on the noisy internal v_hv jitters the duty by > 0.004 per tick;
 // 0.02 capped that jitter and held 500 V at 400 V (bench).
-#define CTRL_PARAM_HV_LIMITER_HEADROOM 0.25F
+#define CTRL_PARAM_HV_LIMITER_HEADROOM 0.2F
 
 // ---- EMI test mode (see EMI_DEBUG in statemachine.h) ---------------
 // HV flyback runs open-loop at a fixed duty while the LV converter regulates

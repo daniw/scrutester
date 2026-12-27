@@ -4,16 +4,22 @@
 #include <stdio.h>
 #include "hv_duty_limit.h"
 
-#define NEAR(a, b) assert(fabsf((a) - (b)) < 1e-4F)
+static void check(int32_t v_bat_mV, int32_t v_hv_mV, float limit,
+		hv_limit_source_t source) {
+	hv_limit_source_t got;
+
+	assert(fabsf(hv_duty_limit(v_bat_mV, v_hv_mV, &got) - limit) < 1e-4F);
+	assert(got == source);
+}
 
 int main(void) {
-	NEAR(hv_duty_limit(16000, 500000), 0.2F);     // fixed limit
-	NEAR(hv_duty_limit(40000, 500000), 0.14F);    // 5.6 V / 40 V
-	NEAR(hv_duty_limit(16000, 60000), 0.1F);      // Vr = 2 V: 0.9 * 2 / 18
-	assert(hv_duty_limit(16000, 0) == 0.0F);      // start
-	assert(hv_duty_limit(16000, -500) == 0.0F);   // offset noise
-	NEAR(hv_duty_limit(0, 500000), 0.2F);         // no division by zero
-	NEAR(hv_duty_limit(-20, 500000), 0.2F);
+	check(16000, 500000, 0.25F, HV_LIMIT_FIXED);
+	check(40000, 500000, 0.14F, HV_LIMIT_VOLT_SECOND); // 5.6 V / 40 V
+	check(16000, 60000, 0.1F, HV_LIMIT_DEMAG);         // Vr = 2 V: 0.9 * 2 / 18
+	check(16000, 0, 0.0F, HV_LIMIT_DEMAG);             // start
+	check(16000, -500, 0.0F, HV_LIMIT_DEMAG);          // offset noise
+	check(0, 500000, 0.25F, HV_LIMIT_FIXED);           // no division by zero
+	check(-20, 500000, 0.25F, HV_LIMIT_FIXED);
 	puts("hv_duty_limit: OK");
 	return 0;
 }
