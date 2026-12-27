@@ -47,7 +47,6 @@ static float vout_duty_sek;
 // Bench diagnostics, printed by printADC.
 static volatile uint32_t vout_region_changes;
 static volatile float vout_last_ratio;
-static float vout_vin_filt_mV;        // 0 = not yet seeded
 static uint16_t vout_region_hold;     // ticks before the next region change
 // Region change in steps (vout_transition_step()), hardware state as written.
 static vout_region_t vout_trans_from;
@@ -177,7 +176,6 @@ static void ctrl_start_voltage_wide(void) {
 	ctrl_limiter_arm(&ctrl_pi_boost_iout_limit);
 	// Start as buck from 0 duty; the ramped reference walks the regions.
 	vout_region = VOUT_REGION_BUCK;
-	vout_vin_filt_mV = 0.0F;
 	vout_region_hold = 0;
 	vout_trans_from = VOUT_REGION_BUCK;
 	vout_trans_step = 2;
@@ -386,7 +384,7 @@ void ctrl_main_ctrl(const ADC_CONVERTED_DATA *meas) {
 		break;
 	case CTRL_MODE_ISOMETER:
 		ctrl_voltage_hv(meas->v_hv, meas->v_term_ext_mv,
-				meas->i_iso_ext_uA, meas->v_in);
+				meas->i_iso_ext_uA, meas->v_in_filt);
 		break;
 	case CTRL_MODE_CHARGE:
 		ctrl_charge(meas);
@@ -414,7 +412,7 @@ static void ctrl_charge(const ADC_CONVERTED_DATA *meas) {
 	case CHG_PHASE_PRECHARGE: {
 		float prim_duty, sek_duty;
 		uint8_t done = charge_precharge_step(&ctrl_main_handle.precharge,
-				meas->v_in, &prim_duty, &sek_duty);
+				meas->v_in_filt, &prim_duty, &sek_duty);
 		hrtim_set_duty(HRTIM_CHANNEL_PRIM, prim_duty);
 		hrtim_set_duty(HRTIM_CHANNEL_SEK, sek_duty);
 		ctrl_main_handle.duty = sek_duty * 1000;
@@ -726,13 +724,7 @@ static void ctrl_voltage_wide(const ADC_CONVERTED_DATA *meas) {
 	float v_acc_V = meas->v_term_ext_mv / 1000.0F;
 
 	// Filtered V_IN and a dwell time keep the region from toggling at an edge.
-	float v_in_mV = (float) meas->v_in;
-	if (vout_vin_filt_mV <= 0.0F)
-		vout_vin_filt_mV = v_in_mV;
-	else
-		vout_vin_filt_mV += (v_in_mV - vout_vin_filt_mV)
-				* (1.0F / (CTRL_PARAM_VOUT_VIN_FILTER_s * CTRL_FREQ));
-	v_in_mV = vout_vin_filt_mV;
+	float v_in_mV = (float) meas->v_in_filt;
 	if (v_in_mV < CTRL_PARAM_VOUT_VIN_MIN_mV)
 		v_in_mV = CTRL_PARAM_VOUT_VIN_MIN_mV;
 	float ratio = (ref_V * 1000.0F) / v_in_mV;
@@ -921,7 +913,7 @@ void ctrl_main_hv_limit_log(void) {
 	if (source == printed)
 		return;
 	printf("HV duty limit: %s -> %s (V_HV=%ldmV, V_IN=%ldmV)\r\n", names[printed],
-			names[source], adc_data.converted.v_hv, adc_data.converted.v_in);
+			names[source], adc_data.converted.v_hv, adc_data.converted.v_in_filt);
 	printed = source;
 }
 #endif

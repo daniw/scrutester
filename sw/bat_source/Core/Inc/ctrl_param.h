@@ -49,9 +49,8 @@
 #define CTRL_PARAM_VOUT_REGION_HYSTERESIS 0.05F
 // Lowest V_IN used for the region ratio, against a dropped/unread rail.
 #define CTRL_PARAM_VOUT_VIN_MIN_mV 6000
-// Filtered V_IN and a minimum time per region: the raw sample toggled
-// 4-switch <-> boost at the 1.25 edge.
-#define CTRL_PARAM_VOUT_VIN_FILTER_s 0.01F
+// Minimum time per region, with the filtered V_IN (ADC_VIN_FILTER_s): the raw
+// sample toggled 4-switch <-> boost at the 1.25 edge.
 #define CTRL_PARAM_VOUT_REGION_DWELL_s 0.02F
 
 // ---- Parked-leg bootstrap sync + pulse skipping (vout_region.h) -------------

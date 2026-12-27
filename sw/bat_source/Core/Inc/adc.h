@@ -103,6 +103,9 @@ extern ADC_HandleTypeDef hadc5;
 
 #define ADC_VIN_OFFSET_MV   0
 #define ADC_VIN_GAIN_MV    (2500.0f * 21 / 4096)
+// Low-pass of V_IN for control use (v_in_filt): single raw samples are up to
+// ~1 V off (bench).
+#define ADC_VIN_FILTER_s   0.01F
 #define ADC_IBAT_OFFSET_MA  1926
 #define ADC_IBAT_GAIN_MA  0.004761905f //(3300 *200 / 10/4096)
 
@@ -168,6 +171,7 @@ typedef struct  {
 // same-instant set of fields instead of a torn mix of two samples.
 typedef struct {
 	int32_t  v_in;		        // ADC3_IN3
+	int32_t  v_in_filt;         // v_in, low-passed (ADC_VIN_FILTER_s)
 	int32_t  v_hv;              // ADC4_IN5
 	int32_t  v_term;            // ADC2_IN2
 	int16_t  i_out;             // ADC1_IN1

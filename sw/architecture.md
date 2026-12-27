@@ -254,7 +254,7 @@ reference so the start-up ramp walks through the regions by itself:
 | BOOST | m > 1 + margin (1.25) | 50 kHz, `CONST_DUTY_HIGH` | 1 MHz, duty = PI | Boost |
 
 The way back needs `VOUT_REGION_HYSTERESIS` (0.05) more. The ratio uses V_IN
-low-passed (`VOUT_VIN_FILTER_s`, 10 ms) and each region is held at least
+low-passed (`v_in_filt`, `ADC_VIN_FILTER_s`, 10 ms) and each region is held at least
 `VOUT_REGION_DWELL_s` (20 ms); with the raw sample it toggled at the 1.25 edge.
 A region change preloads the incoming PI with the duty that gives the same
 ideal ratio. Legs and burst then change over three control ticks
@@ -279,7 +279,7 @@ headroom, noise capped the duty on random ticks and dragged the voltage I part
 
 **HV duty limit** (ISOMETER, `hv_duty_limit()`): the HVVoltage PI is limited each
 tick to the lowest of `CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH` (0.5), 6.2 V / V_IN
-(on-time; below 0.5 for V_IN > 12.4 V, so normally the ceiling with the 4-cell
+(V_IN = `v_in_filt`; on-time; below 0.5 for V_IN > 12.4 V, so normally the ceiling with the 4-cell
 pack) and 0.9 * Vr / (Vr + V_IN) with Vr = V_HV / 30 (core demagnetises
 within the off-time). At V_HV = 0 the limit is 0 and the converter starts on the
 HRTIM minimum pulse (0.75 %). A change of the lowest limit is printed on the CLI
@@ -398,7 +398,9 @@ persists across CHARGE (re-)starts until `chargeStep 0`.
 **OUT_LV (the converter output node behind K1) is not measured.** `V_OUT`,
 `V_TERM` and `I_OUT` are all on the jack side of the relay, so with K1 open
 `V_OUT` just reads the charger; only test point TP12 sees OUT_LV. PRECHARGE is
-therefore open-loop and only as accurate as `V_IN` and the duty model, which is
+therefore open-loop and only as accurate as `V_IN` (low-passed, `v_in_filt`
+in `adc.c`: single raw samples are up to ~1 V off and rang the output LC at
+8.3 kHz) and the duty model, which is
 why the target is `CTRL_PARAM_CHARGE_PRECHARGE_RATIO` (99 %) and not 100 %. A stuck-open relay is detected in
 `CC_RAMP` (reference above `CTRL_PARAM_CHARGE_STUCK_OPEN_REF_mA` for
 `…_ms` with less than `…_MEAS_mA` flowing) and aborts the charge.

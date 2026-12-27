@@ -22,6 +22,7 @@
 
 /* USER CODE BEGIN 0 */
 #include "ctrl_main.h"
+#include "ctrl_param.h"
 #include "aux_io_ctrl.h"
 #include "config_store.h"
 #include "dac.h"
@@ -1111,6 +1112,22 @@ void adc_configure_mode(statemachine_modes_t mode) {
 	adc_start_dma_quiet(&hadc5, (uint32_t*) &adc_data.raw.v_3v3, 12);
 }
 
+/**
+ * @brief Low-pass of V_IN, once per control tick (CTRL_FREQ). Keeps its value
+ *        while the ADC trigger is stopped.
+ * @param v_in_mV converted sample
+ * @return filtered V_IN in mV
+ */
+static int32_t adc_filter_v_in(int32_t v_in_mV) {
+	static float filt; // <= 0: not yet seeded
+
+	if (filt <= 0.0F)
+		filt = (float) v_in_mV;
+	else
+		filt += ((float) v_in_mV - filt) * (1.0F / (ADC_VIN_FILTER_s * CTRL_FREQ));
+	return (int32_t) filt;
+}
+
 void adc_convert_fast_data(void){
 	// Runs in ISR context (HAL_ADC_ConvCpltCallback()) -- writes the
 	// ISR-private instance only. ctrl_main_ctrl() (called right after, same
@@ -1126,6 +1143,7 @@ void adc_convert_fast_data(void){
 		adc_data.raw.i_bat = HAL_ADCEx_InjectedGetValue(&hadc5, ADC_INJECTED_RANK_1);
 
 	adc_converted_isr.v_in   = (adc_data.raw.v_in   - adc_data.v_in_offset  )* adc_data.v_in_gain;
+	adc_converted_isr.v_in_filt = adc_filter_v_in(adc_converted_isr.v_in);
 	adc_converted_isr.v_out  = (adc_data.raw.v_out  - adc_data.v_out_offset )* adc_data.v_out_gain;
 	adc_converted_isr.v_term = (adc_data.raw.v_term - adc_data.v_term_offset)* adc_data.v_term_gain;
 	adc_converted_isr.v_hv   = (adc_data.raw.v_hv   - adc_data.v_hv_offset  )* adc_data.v_hv_gain;
@@ -1176,7 +1194,7 @@ static void adc_filter_ext(void) {
 // before adc_convert_data(), so main context always sees a self-consistent
 // set of fields from the same sample instant instead of a torn mix of two.
 //
-// Critical section cost: sizeof(ADC_CONVERTED_DATA) is 80 bytes (measured
+// Critical section cost: sizeof(ADC_CONVERTED_DATA) is 84 bytes (measured
 // with the project's arm-none-eabi-gcc, including struct padding), copied as
 // a straight struct assignment with interrupts fully disabled and nothing
 // else in the section. At -Os that's on the order of 20-30 word/halfword
