@@ -59,6 +59,12 @@ static charge_seq_t charge_seq;
  * otherwise restart CHARGE on the very next tick while the charger is still
  * connected. Cleared once the charger is removed (see statemachine_step()). */
 static uint8_t charge_lockout;
+/* Charger already present at boot: CHARGE starts without the prompt (it is
+ * what powered the device up). Cleared once the voltage is removed. */
+static uint8_t charge_auto;
+static uint8_t charge_boot_ticks;
+static uint8_t charge_detect_ticks; // entry conditions met for this long
+static uint8_t charge_prompt;       // "Start charging?" shown on the idle screen
 // Charge finished or timed out: converter off, finished screen shown.
 static uint8_t charge_done;
 static uint32_t charge_ticks;
@@ -539,9 +545,23 @@ static void statemachine_inactivity_step(void) {
 	}
 }
 
-/** @brief IDLE: carousel, mode selection and CHARGE auto-entry. */
+/** @brief IDLE: carousel, mode selection and CHARGE entry. */
 static void statemachine_idle_step(void) {
 	uint8_t temp = (uint8_t) input_encoder_read_wrapped(&idle_wrap, MENU_ORDER_LENGTH);
+	if (charge_prompt) {
+		if (esc_button_pressed == STATEMACHINE_BUTTON_CLICK
+				|| temp != statemachine_handle.current_menu_index) {
+			charge_prompt = 0;
+			statemachine_charge_lockout();
+			statemachine_handle.current_menu_index = temp;
+			display_show_idle(temp);
+			return; // ESC only dismisses, no shutdown
+		}
+		if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
+			statemachine_switchfromIdle(STATEMACHINE_MODE_CHARGE);
+			return;
+		}
+	}
 	if (temp != statemachine_handle.current_menu_index) {
 		statemachine_handle.current_menu_index = temp;
 		display_show_idle(temp);
@@ -552,34 +572,55 @@ static void statemachine_idle_step(void) {
 	}
 	if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
 		statemachine_switchfromIdle(menu_entry_at(temp)->mode);
+		return;
 	}
 
-	if (esc_button_pressed == STATEMACHINE_BUTTON_CLICK)
+	if (esc_button_pressed == STATEMACHINE_BUTTON_CLICK) {
 		statemachine_switchfromIdle(STATEMACHINE_MODE_SHUTDOWN);
+		return;
+	}
 
-	// CHARGE is auto-entered, not menu/button-selected: whenever idle and
-	// a 15-24V supply is detected at the output with no BMS fault
-	// latched, start charging on our own -- unless the last charge was
-	// ended by ESC/a fault and the charger has not been removed since
+	// CHARGE is not menu-selected: whenever idle and a 15-24V supply is
+	// detected at the output with no BMS fault latched, ask for OK (it may
+	// be a DUT), or start on our own if the supply was there at boot
+	// (charge_auto) -- unless the last charge was ended by ESC/a fault or
+	// the prompt was dismissed and the charger has not been removed since
 	// (charge_lockout), or the BMS has not delivered a plausible stack
 	// voltage yet (it reads 0 before the first poll, which would pass the
 	// "below end voltage" test below), or the ext ADC self-test failed.
 	uint8_t entry_ok = !charge_lockout && !BQ76905_data_stale(&bms)
 			&& !(protection_get_error_mask() & PROTECTION_SRC_EXT_ADC);
-	if (entry_ok
+	uint8_t normal_ok = entry_ok
 			&& charge_seq_v_term_in_window(adc_data.converted.v_term_ext_mv)
 			&& !(bms.SafetyRegisters.safetyStatusA || bms.SafetyRegisters.safetyStatusB)
 			&& bms.VoltageRegisters.StackVoltage >= CTRL_PARAM_STACK_VOLTAGE_MIN_VALID_mV
 			&& bms.VoltageRegisters.StackVoltage <= CTRL_PARAM_STACK_VOLTAGE_MAX_VALID_mV
 			&& bms.VoltageRegisters.StackVoltage
-					< CTRL_PARAM_CHARGE_END_VOLTAGE_mV - CTRL_PARAM_CHARGE_RESTART_MARGIN_mV) {
-		statemachine_switchfromIdle(STATEMACHINE_MODE_CHARGE);
+					< CTRL_PARAM_CHARGE_END_VOLTAGE_mV - CTRL_PARAM_CHARGE_RESTART_MARGIN_mV;
+	if (!normal_ok) {
+		charge_detect_ticks = 0;
+		if (charge_prompt) {
+			charge_prompt = 0;
+			display_show_idle(temp);
+		}
+	}
+
+	if (normal_ok) {
+		if (charge_detect_ticks < CTRL_PARAM_CHARGE_DETECT_ms / STATEMACHINE_STEP_PERIOD_mS) {
+			charge_detect_ticks++;
+		} else if (charge_auto) {
+			statemachine_switchfromIdle(STATEMACHINE_MODE_CHARGE);
+		} else if (!charge_prompt) {
+			charge_prompt = 1;
+			display_show_charge_prompt();
+		}
 	} else if (entry_ok
 			&& (bms.SafetyRegisters.safetyStatusA & BQ76905_SAFETY_STATUS_A_CUV)
 			&& !(bms.SafetyRegisters.safetyStatusA & (uint8_t) ~BQ76905_SAFETY_STATUS_A_CUV)
 			&& !bms.SafetyRegisters.safetyStatusB
 			&& charge_seq_v_term_in_window(adc_data.converted.v_term_ext_mv)) {
-		// Deep-discharge/CUV recovery: called directly, not through
+		// Deep-discharge/CUV recovery, without prompt (the device runs on
+		// charger power only): called directly, not through
 		// statemachine_switchfromIdle() -- see
 		// statemachine_enter_charge()'s comment.
 		statemachine_enter_charge(1);
@@ -723,10 +764,15 @@ void statemachine_step(void) {
 	statemachine_protection_step();
 	statemachine_buttons_update();
 
-	// Re-arm the CHARGE auto-entry once the charger has been unplugged.
-	if (charge_lockout
-			&& adc_data.converted.v_term_ext_mv < CTRL_PARAM_CHARGE_START_VIN_LOW_mV) {
+	// Re-arm the CHARGE entry once the charger has been unplugged.
+	if (adc_data.converted.v_term_ext_mv < CTRL_PARAM_CHARGE_START_VIN_LOW_mV) {
 		charge_lockout = 0;
+		charge_auto = 0;
+	}
+	if (charge_boot_ticks < CTRL_PARAM_CHARGE_BOOT_WINDOW_ms / STATEMACHINE_STEP_PERIOD_mS) {
+		charge_boot_ticks++;
+		if (charge_seq_v_term_in_window(adc_data.converted.v_term_ext_mv))
+			charge_auto = 1;
 	}
 
 	statemachine_inactivity_step();
@@ -1512,6 +1558,8 @@ void statemachine_switchtoIdle(void) {
 	ui_ctrl_ledSenseOff();
 	inactivity_ticks = 0;
 	mode_error_shown = 0;
+	charge_prompt = 0; // the redraw removes it
+	charge_detect_ticks = 0;
 	stopwatch_reset();
 	vt_view = VT_VIEW_READOUT;
 }

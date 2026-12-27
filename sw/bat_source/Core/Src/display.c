@@ -162,13 +162,24 @@ static void draw_menu_icon(uint8_t icon_id, const menu_entry_t *entry,
 	entry->draw_icon(cx, cy, selected ? 28 : 16, color);
 }
 
+#define IDLE_ICON_Y (STATUS_H + (FOOTER_Y - STATUS_H) / 2 - 10)
+
+/** @brief Centred text line below the carousel icons. */
+static void draw_idle_label(const char *label, UG_COLOR color) {
+	int16_t y = IDLE_ICON_Y + 70;
+	int16_t w = (int16_t) (strlen(label) * UG_GetFontWidth(FONT_SMALL));
+
+	UG_FillFrame(0, y, LCD_WIDTH - 1, y + UG_GetFontHeight(FONT_SMALL), C_BLACK);
+	LCD_PutStr(LCD_WIDTH / 2 - w / 2, y, (char*) label, FONT_SMALL, color, C_BLACK);
+}
+
 void display_show_idle(uint8_t menu_index) {
 	uint8_t prev_idx = wrap_index((int) menu_index - 1);
 	uint8_t next_idx = wrap_index((int) menu_index + 1);
 	const menu_entry_t *prev = menu_entry_at(prev_idx);
 	const menu_entry_t *cur = menu_entry_at(menu_index);
 	const menu_entry_t *next = menu_entry_at(next_idx);
-	int16_t cy = STATUS_H + (FOOTER_Y - STATUS_H) / 2 - 10;
+	int16_t cy = IDLE_ICON_Y;
 
 	UG_FillFrame(0, STATUS_H, LCD_WIDTH - 1, FOOTER_Y - 1, C_BLACK);
 	draw_status_bar("ScruTester", C_SILVER);
@@ -178,16 +189,12 @@ void display_show_idle(uint8_t menu_index) {
 	draw_menu_icon(next_idx, next, LCD_WIDTH / 2 + 110, cy, C_DIM_GRAY, 0);
 	draw_menu_icon(menu_index, cur, LCD_WIDTH / 2, cy, cur->accent, 1);
 
-	strncpy(text, menu_name_for_mode(cur->mode), sizeof(text) - 1);
-	text[sizeof(text) - 1] = 0;
-	{
-		int16_t w = (int16_t) (strlen(text) * UG_GetFontWidth(FONT_SMALL));
-		UG_FillFrame(0, cy + 70, LCD_WIDTH - 1,
-				cy + 70 + UG_GetFontHeight(FONT_SMALL),
-				C_BLACK);
-		LCD_PutStr(LCD_WIDTH / 2 - w / 2, cy + 70, text, FONT_SMALL, TEXT_PRIMARY,
-		C_BLACK);
-	}
+	draw_idle_label(menu_name_for_mode(cur->mode), TEXT_PRIMARY);
+}
+
+void display_show_charge_prompt(void) {
+	draw_idle_label("Charger: start charge?", C_ORANGE);
+	draw_footer("ESC: No", "OK: Charge");
 }
 
 /* Transient error banner for the idle carousel, e.g. a mode entry refused

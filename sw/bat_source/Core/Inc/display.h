@@ -25,6 +25,8 @@ void display_refresh_battery_icon(void);
 
 /* Home / carousel screen. menu_index is the raw carousel position (0..MENU_ORDER_LENGTH-1). */
 void display_show_idle(uint8_t menu_index);
+/* "Start charging?" in place of the mode name; display_show_idle() clears it. */
+void display_show_charge_prompt(void);
 
 /* Red, single-line error banner on the idle carousel screen (e.g. a mode
  * entry refused for a hardware-safety reason). See display.c for how it's

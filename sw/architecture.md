@@ -125,7 +125,7 @@ logic, and the protection interlock.
 | `STATEMACHINE_MODE_STOPWATCH` | Manual stopwatch, no outputs (see §"Stopwatch"); carousel entry after AMPMETER |
 | `STATEMACHINE_MODE_SETTINGS` | Settings menu |
 | `STATEMACHINE_MODE_SHUTDOWN` | Controlled power-down sequence |
-| `STATEMACHINE_MODE_CHARGE` | Internal battery charging — auto-entered from IDLE when a 15–24 V supply is detected, not user-selectable |
+| `STATEMACHINE_MODE_CHARGE` | Internal battery charging — entered from IDLE when a 15–24 V supply is detected (OK prompt; automatic if present at boot), not in the menu |
 | `STATEMACHINE_MODE_EMI` | EMI test (debug only: `EMI_DEBUG` in `debug.h`): both converters switch with no external load. HV flyback open loop at `CTRL_PARAM_EMI_HV_DUTY` (1 %), LV converter regulates `OUT_LV` with the full-range voltage loop of 60V_OUT (encoder setpoint, default `CTRL_PARAM_EMI_VOLTAGE_DEFAULT_mV` 40 V), so the LV loop returns the HV energy to the battery. Both relays closed. An OUT press toggles run/stop (not hold-to-enable); aborts above `PROTECTION_EMI_MAX_mV` / `PROTECTION_EMI_MAX_mA` on V_TERM / I_OUT (protection limits); exempt from the inactivity power-off while running. Bench-run before the rework: works, but the LV loop oscillates (untuned). |
 
 Settings sub-modes (`statemachine_settings_modes_t`): `MENU`, `BMS`,
@@ -337,10 +337,16 @@ buck and boost.
 > values — see Known Issues #7.
 
 ### Charging (multi-phase start, then CC/CV)
-Auto-entered from IDLE when the external terminal voltage
+Entered from IDLE when the external terminal voltage
 (`v_term_ext_mv`) is 15–24 V, no BMS safety fault (`safetyStatusA`/`B`) is
 latched, the BMS `StackVoltage` is inside its plausibility window and below the
 end voltage minus the restart margin, and no lockout is active (see below).
+These conditions must hold for `CTRL_PARAM_CHARGE_DETECT_ms`. Then the idle
+screen asks "Charger: start charge?", because the voltage may come from a DUT:
+OK starts, ESC or the encoder dismisses the prompt (sets the lockout). If the
+voltage was already there within `CTRL_PARAM_CHARGE_BOOT_WINDOW_ms` after boot,
+CHARGE starts without the prompt until the voltage is removed once
+(`charge_auto`). The CUV recovery below never asks.
 The same charger-window check refuses entry from the CLI's `state` command.
 
 Starting charge used to produce very high inrush currents, from two causes: the
@@ -402,7 +408,7 @@ removed the converter keeps `V_TERM` up from the pack.
 
 The end-of-charge exit is only evaluated in `CC_RAMP`/`CV`; supply drop, BMS
 fault, ESC and protection exits apply in every phase. ESC, protection, BMS-fault
-and stuck-open exits set a **lockout** so the IDLE auto-entry does not restart
+and stuck-open exits set a **lockout** so IDLE does not restart
 CHARGE on the next tick; it is cleared when the charger is removed
 (`v_term_ext_mv` < `CTRL_PARAM_CHARGE_START_VIN_LOW_mV`). `charge_percentage`
 is set to 100 % and the accumulator reset only on true completion.
@@ -897,7 +903,7 @@ unconditional per loop iteration — a dead control ISR alone would not trip it
   tick. The only hook outside `tetris.c`/`tetris.h` is ~12 lines in
   `statemachine_settings_step()`'s detail branch, which must `return` so the
   ESC that quits the game does not also drop the device to IDLE. While the game
-  is open, `STATEMACHINE_MODE_CHARGE` cannot be auto-entered (that only happens
+  is open, `STATEMACHINE_MODE_CHARGE` cannot be entered (that only happens
   from IDLE), so plugging in a supply mid-game does nothing until it is left.
   Host test harness: `tools/tetris_sim/` (`make check` — plays the real
   `tetris.c` natively against a shadow framebuffer)

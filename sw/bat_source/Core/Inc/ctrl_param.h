@@ -195,6 +195,10 @@
 // Storage mode refused above this: any source powering the MCU via K1 wakes the BMS.
 #define CTRL_PARAM_STORAGE_MAX_VTERM_mV 5000
 #define CTRL_PARAM_CHARGE_START_VIN_HIGH_mV 24000
+// Charger voltage must be stable this long before the prompt / auto-start.
+#define CTRL_PARAM_CHARGE_DETECT_ms 500
+// Charger seen within this time after boot: charge without the prompt.
+#define CTRL_PARAM_CHARGE_BOOT_WINDOW_ms 1000
 #define CTRL_PARAM_CHARGE_STOP_VIN_mV (CTRL_PARAM_CHARGE_END_VOLTAGE_mV+200)
 
 // Margin below CTRL_PARAM_CHARGE_END_VOLTAGE_mV that StackVoltage must drop

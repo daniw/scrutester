@@ -50,7 +50,7 @@ protection interlock:
         STOPWATCH & Manual stopwatch, no outputs \\
         SETTINGS & Settings menu (submodes: MENU, BMS, DISPLAY, CALIBRATION, ADC1, ADC2, PROTECTION, ABOUT, SERVICE, STORAGE; the service entries are PIN-protected until reset, STORAGE switches the BMS off for storage) \\
         SHUTDOWN & Controlled power-down sequence \\
-        CHARGE & Battery charging -- auto-entered from IDLE, not user-selectable \\
+        CHARGE & Battery charging -- offered in IDLE when a charger is detected, not in the menu \\
         EMI & EMI test, debug builds only (\texttt{EMI\_DEBUG}): both converters switch, the LV loop returns the flyback energy to the battery \\
     \end{tabular}
     \caption{Statemachine operating modes (\texttt{statemachine.h})}
@@ -133,9 +133,11 @@ parked pulse. Below the \ac{HRTIM} compare floor the block grows (pulse
 skipping), so the buck region reaches low output voltages. This is used in
 60V\_OUT, 10A\_OUT and the resistance modes, not in CHARGE.
 
-\paragraph{Charging.} CHARGE is auto-entered from IDLE when a
+\paragraph{Charging.} CHARGE is offered in IDLE when a
 \qtyrange{15}{24}{\volt} charger is present, no \ac{BMS} fault is latched, the
 pack is below the end voltage and no lockout from an earlier abort is active.
+The user confirms with OK, since the voltage may come from a device under test;
+a charger already present at boot starts the charge without confirmation.
 Closing the output relay onto a converter output that is not at the charger
 voltage, and a current loop that started at its maximum-current duty, caused
 large inrush currents, so the start is a sequence (\texttt{charge\_seq.c}):
