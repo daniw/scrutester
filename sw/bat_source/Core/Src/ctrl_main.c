@@ -17,6 +17,7 @@
 #include "mode_table.h"
 #include "ext_range.h"
 #include "vout_region.h"
+#include "hv_duty_limit.h"
 
 extern BQ76905_handle bms;
 extern ADC_MEAS_DATA adc_data;
@@ -115,7 +116,8 @@ static void ctrl_current(int16_t current_meas_mA,
 static void ctrl_charge_current(uint32_t target_mA,
 		int16_t current_meas_mA, int16_t current_bms_mA);
 static void ctrl_voltage_hv(int32_t voltage_meas_mV,
-		int32_t voltage_meas_accurate_mV, int32_t current_meas_iso_uA);
+		int32_t voltage_meas_accurate_mV, int32_t current_meas_iso_uA,
+		int32_t v_in_mV);
 static void ctrl_charge(const ADC_CONVERTED_DATA *meas);
 static void ctrl_voltage_wide(const ADC_CONVERTED_DATA *meas);
 
@@ -384,7 +386,7 @@ void ctrl_main_ctrl(const ADC_CONVERTED_DATA *meas) {
 		break;
 	case CTRL_MODE_ISOMETER:
 		ctrl_voltage_hv(meas->v_hv, meas->v_term_ext_mv,
-				meas->i_iso_ext_uA);
+				meas->i_iso_ext_uA, meas->v_in);
 		break;
 	case CTRL_MODE_CHARGE:
 		ctrl_charge(meas);
@@ -908,11 +910,14 @@ void ctrl_main_charge_cv_step(uint16_t cell_max_mV) {
 }
 
 static void ctrl_voltage_hv(int32_t voltage_meas_mV,
-		int32_t voltage_meas_accurate_mV, int32_t current_meas_iso_uA) {
+		int32_t voltage_meas_accurate_mV, int32_t current_meas_iso_uA,
+		int32_t v_in_mV) {
 
 	ctrl_apply_ramped_ref(&ctrl_pi_voltage_hv,
 			ctrl_main_handle.voltage_iso_reference_V, 10.0F);
 
+	// Voltage PI only: the limiter's headroom scales with its own sat limit.
+	ctrl_pi_voltage_hv.sat_limit_high = hv_duty_limit(v_in_mV, voltage_meas_mV);
 	ctrl_PID_controller_execute(&ctrl_pi_voltage_hv, voltage_meas_mV / 1000.0F,
 			voltage_meas_accurate_mV / 1000.0F);
 

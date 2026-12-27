@@ -16,7 +16,8 @@
 #define CTRL_PARAM_SW_FREQ_LOW  50000
 #define CTRL_PARAM_CONST_DUTY_HIGH 0.985
 #define CTRL_PARAM_CONST_DUTY_LOW 0.015
-#define CTRL_PARAM_SW_FREQ_HV 350000
+// TRG5 post-scaler (hrtim.c, .ioc) must give 2 * CTRL_FREQ: 250 kHz / 5.
+#define CTRL_PARAM_SW_FREQ_HV 250000
 
 // Bench-tuned at V_in ~13 V, light load (1 A limiter not exercised).
 #define CTRL_PARAM_VOLTAGE_BOOST_P 0.005F
@@ -109,6 +110,10 @@
 #define CTRL_PARAM_HV_VOLTAGE_I (0.1F/CTRL_FREQ)
 #define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH 0.2F
 #define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_LOW 0.0F
+// Further duty limits, see hv_duty_limit().
+#define CTRL_PARAM_HV_DUTY_VBAT_V 5.6F // V_bat * duty; valid for CTRL_PARAM_SW_FREQ_HV
+#define CTRL_PARAM_HV_TURNS_RATIO 30.0F // 3 x 80 : 8 turns
+#define CTRL_PARAM_HV_DEMAG_MARGIN 0.9F
 
 // Limiter works in mA (P: duty per mA); keep below PROTECTION_ISO_MAX_uA.
 #define CTRL_PARAM_HV_IOUT_LIMIT_uA 1200

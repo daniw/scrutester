@@ -1,0 +1,39 @@
+/*
+ * hv_duty_limit.h
+ *
+ * Duty limit of the HV flyback (ISOMETER), free of HAL so that
+ * tools/test_hv_duty_limit.c can run it on the host.
+ */
+
+#ifndef INC_HV_DUTY_LIMIT_H_
+#define INC_HV_DUTY_LIMIT_H_
+
+#include <stdint.h>
+#include "ctrl_param.h"
+
+/**
+ * @brief Lowest of the fixed limit, the on-time (volt-second) limit and the
+ *        demagnetisation limit (the core must reset within the off-time).
+ * @return duty in pu; 0 at V_HV = 0, where the converter starts on the HRTIM
+ *         minimum pulse (see hrtim_duty_to_compare()).
+ */
+static inline float hv_duty_limit(int32_t v_bat_mV, int32_t v_hv_mV) {
+	if (v_hv_mV <= 0)
+		return 0.0F;
+	if (v_bat_mV < 1) // ADC offset can make it <= 0
+		v_bat_mV = 1;
+
+	float v_bat = v_bat_mV / 1000.0F;
+	float v_r = v_hv_mV / (1000.0F * CTRL_PARAM_HV_TURNS_RATIO);
+	float volt_second = CTRL_PARAM_HV_DUTY_VBAT_V / v_bat;
+	float demag = CTRL_PARAM_HV_DEMAG_MARGIN * v_r / (v_r + v_bat);
+
+	float limit = CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH;
+	if (volt_second < limit)
+		limit = volt_second;
+	if (demag < limit)
+		limit = demag;
+	return limit;
+}
+
+#endif /* INC_HV_DUTY_LIMIT_H_ */
