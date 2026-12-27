@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include "stdint.h"
 #include "queue.h"
+#include "error_log.h"
 #include "main.h" // CMSIS __get_PRIMASK/__disable_irq/__set_PRIMASK
 
 #define ERROR_QUEUE_SIZE 8
@@ -44,6 +45,17 @@ static const char *const error_names[] = {
 	[ERROR_EVENT_OVF] = "EVENT_OVF",
 	[ERROR_EEPROM_TIMEOUT] = "EEPROM_TIMEOUT",
 };
+
+/**
+ * @param code error code.
+ * @return name of the code, "?" if unknown.
+ */
+const char *error_name(ERROR_CODE code)
+{
+	if ((unsigned) code < sizeof(error_names) / sizeof(error_names[0]) && error_names[code])
+		return error_names[code];
+	return "?";
+}
 
 /**
  * Prints a queued error on the CLI.
@@ -88,6 +100,7 @@ char error_Work(void)
 	__set_PRIMASK(primask);
 
 	error_Write(code, time, date, data); // main context only: prints
+	error_log_add(ERROR_LOG_QUEUE, (uint32_t) code << 24 | (data & 0xFFFFFFU), NULL);
 	return 1;
 }
 

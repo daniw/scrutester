@@ -21,6 +21,7 @@
 #include "bq76905.h"
 #include "ctrl_param.h"
 #include "fault.h"
+#include "error_log.h"
 #include "calibration.h"
 #include "protection.h"
 #include "balancing.h"
@@ -116,6 +117,8 @@ static uint8_t pin_digits[4];
 static uint8_t pin_pos;
 static uint8_t pin_wait; // ticks left of the "Wrong PIN" message
 static input_encoder_clamp_t pin_clamp;
+static input_encoder_clamp_t error_log_clamp;
+static uint8_t error_log_pos; // first entry shown
 static input_encoder_wrap_t idle_wrap;  // home carousel
 static input_encoder_wrap_t list_wrap;  // Settings list and calibration channel list
 
@@ -210,6 +213,7 @@ uint8_t statemachine_settings_list(statemachine_settings_modes_t *list) {
 		list[n++] = STATEMACHINE_SETTINGS_MODE_ADC1;
 		list[n++] = STATEMACHINE_SETTINGS_MODE_ADC2;
 		list[n++] = STATEMACHINE_SETTINGS_MODE_PROTECTION;
+		list[n++] = STATEMACHINE_SETTINGS_MODE_ERROR_LOG;
 	}
 	return n;
 }
@@ -677,7 +681,23 @@ static void statemachine_settings_menu_step(void) {
 			display_calibration_enter(calibration_selected_channel, 0);
 		} else {
 			display_enter_settings_detail(statemachine_handle.settings_mode);
+			if (statemachine_handle.settings_mode == STATEMACHINE_SETTINGS_MODE_ERROR_LOG) {
+				input_encoder_clamp_reset(&error_log_clamp, 0);
+				error_log_pos = 0;
+				display_error_log(0);
+			}
 		}
+	}
+}
+
+/** @brief Error log screen: the encoder scrolls. */
+static void statemachine_error_log_step(void) {
+	int32_t max = error_log_count() - DISPLAY_ERROR_LOG_ROWS;
+	uint8_t pos = (uint8_t) input_encoder_read_clamped(&error_log_clamp, 0, max > 0 ? max : 0);
+
+	if (pos != error_log_pos) {
+		error_log_pos = pos;
+		display_error_log(pos);
 	}
 }
 
@@ -709,6 +729,8 @@ static uint8_t statemachine_settings_step(void) {
 			}
 		}
 		display_update_settings_detail(statemachine_handle.settings_mode);
+		if (statemachine_handle.settings_mode == STATEMACHINE_SETTINGS_MODE_ERROR_LOG)
+			statemachine_error_log_step();
 		if (statemachine_handle.settings_mode == STATEMACHINE_SETTINGS_MODE_BMS
 				&& ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
 			balancing_toggle_manual_override();
@@ -754,6 +776,8 @@ void statemachine_step(void) {
 	ext_range_step();
 	// Update protection and turn off if necessary
 	protection_update(statemachine_handle.current_mode);
+	error_log_watch(protection_get_error_mask(),
+			(uint16_t) (bms.SafetyRegisters.safetyStatusA << 8 | bms.SafetyRegisters.safetyStatusB));
 
 	// Unconditional every tick (not just while STATEMACHINE_MODE_CHARGE is
 	// active) -- see balancing.c: this guarantees the balancing mask gets
@@ -1151,9 +1175,12 @@ static void statemachine_charge_exit_step(uint16_t cell_min, uint16_t cell_max,
 				statemachine_charge_lockout();
 			statemachine_switchtoIdle();
 		} else if (charge_completed) {
+			if (!balanced)
+				error_log_add(ERROR_LOG_UNBALANCED, cell_max - cell_min, NULL);
 			statemachine_charge_finish(balanced ? "Charging finished"
 					: "Finished, cells unbalanced", 0);
 		} else {
+			error_log_add(ERROR_LOG_CHARGE_TIMEOUT, 0, NULL);
 			statemachine_charge_finish("ERROR: Charge timeout", 1);
 		}
 	}

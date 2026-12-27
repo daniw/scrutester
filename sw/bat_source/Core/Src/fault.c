@@ -8,6 +8,7 @@
 #include "main.h"
 #include "hrtim.h"
 #include "fault.h"
+#include "error_log.h"
 #include <stdio.h>
 
 // Bounded wait per character, in case USART2 is not clocked/initialised.
@@ -135,8 +136,10 @@ void fault_report_reset(void) {
 				fault_record.name, (unsigned long) fault_record.addr,
 				(unsigned long) fault_record.cfsr, (unsigned long) fault_record.hfsr);
 		snprintf(fault_text, sizeof(fault_text), "Restarted after fault (%.24s)", fault_record.name);
+		error_log_add(ERROR_LOG_FAULT, fault_record.addr, fault_record.name);
 	} else if (iwdg) {
 		snprintf(fault_text, sizeof(fault_text), "Restarted by watchdog");
+		error_log_add(ERROR_LOG_WATCHDOG, 0, NULL);
 	}
 	fault_record.magic = 0;
 }

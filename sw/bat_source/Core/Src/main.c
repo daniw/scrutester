@@ -58,6 +58,7 @@
 #include "watchdog.h"
 #include "fault.h"
 #include "error.h"
+#include "error_log.h"
 #include "version.h"
 /* USER CODE END Includes */
 
@@ -214,6 +215,7 @@ int main(void)
     printf("Flash initialisation failed!\r\n");
   }
   icon_store_init(); // safe even if flash init failed above -- just reports unavailable
+  error_log_init(flash_status == W25N01GV_OK);
 
   protection_init();
   ctrl_main_init();
@@ -234,6 +236,7 @@ int main(void)
 
 	  cli_loop();
 	  error_Work();
+	  error_log_work();
 
 	  // Drain the queue: one event per pass let events pile up behind the CLI.
 	  while ((e = event_Get()).event != EVENT_VOID) {

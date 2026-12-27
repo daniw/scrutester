@@ -45,7 +45,7 @@ severity:
         {[FW] Loss of \acs{I2C} communication to \acs{BMS}}
         {I2C4 bus errors/NACKs (known marginal 2.4\,V level-shifter output, see architecture.md \#3) stop host reads of the \ac{BMS}.}
         {Firmware loses SoC/voltage/current visibility and cannot react to thresholds it reads from the \ac{BMS} (e.g.\ CHARGE exit); display shows stale values.}
-        {Queued as \texttt{ERROR\_IIC\_*} (\texttt{error.c}) and printed on the \ac{CLI} only -- not persisted or shown on-screen. A transfer hanging for \qty{50}{\milli\second} is aborted and the bus recovered; data older than \qty{3}{\second} is flagged stale (row below). \ac{BMS}-internal protection keeps acting as the safety backstop regardless.}
+        {Queued as \texttt{ERROR\_IIC\_*} (\texttt{error.c}), printed on the \ac{CLI} and stored in the error log (Settings, Service). A transfer hanging for \qty{50}{\milli\second} is aborted and the bus recovered; data older than \qty{3}{\second} is flagged stale (row below). \ac{BMS}-internal protection keeps acting as the safety backstop regardless.}
     \FMEAItemModerate
         {[FW] Stale \acs{BMS} data}
         {The asynchronous \ac{BMS} read cycle stalls (bus error, stuck transfer), so cell voltages, StackVoltage and safety status keep their last values.}
@@ -231,6 +231,6 @@ severity:
         {[FW] Event / \acs{I2C} queue overflow}
         {The 64-entry event queue and the \ac{I2C} transaction queue are fixed-size and drop new entries when full rather than blocking.}
         {A dropped \texttt{EVENT\_SM\_STEP} delays the next state-machine tick by one 20\,ms period (self-correcting); a dropped \ac{I2C} transaction delays that read to the next cycle.}
-        {Queued as \texttt{ERROR\_EVENT\_OVF}/\texttt{ERROR\_IIC\_OVF} (\texttt{error.c}) and printed on the \ac{CLI} from the main loop, not persisted. Sustained overflow would indicate a starvation bug worth investigating, not a one-off.}
+        {Queued as \texttt{ERROR\_EVENT\_OVF}/\texttt{ERROR\_IIC\_OVF} (\texttt{error.c}) and printed on the \ac{CLI} from the main loop and stored in the error log. Sustained overflow would indicate a starvation bug worth investigating, not a one-off.}
     \caption{FMEA -- Firmware / system-level} \\
     \end{FMEATable}

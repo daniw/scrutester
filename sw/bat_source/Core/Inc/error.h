@@ -26,6 +26,7 @@ typedef enum
 int error_Init(void);
 char error_Work(void);
 void error_Add(ERROR_CODE error, uint32_t data);
+const char *error_name(ERROR_CODE code);
 
 #endif /* HYBRID_CONV_LIB_ERROR_H_ */
 

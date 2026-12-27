@@ -130,11 +130,11 @@ logic, and the protection interlock.
 
 Settings sub-modes (`statemachine_settings_modes_t`): `MENU`, `BMS`,
 `DISPLAY`, `CALIBRATION`, `ADC1`, `ADC2`, `PROTECTION`, `ABOUT`, `SERVICE`,
-`STORAGE`.
+`STORAGE`, `ERROR_LOG`.
 The list shows Display, About, Storage mode and Service; Service opens a 4-digit PIN entry
 (`SETTINGS_SERVICE_PIN`, encoder digit, OK next, ESC back; wrong PIN shows a
-message for 1 s). A correct PIN unlocks BMS, Calibration, ADC 1/2 and
-Protection (replacing Service) until reset/power-off; the flag is RAM only.
+message for 1 s). A correct PIN unlocks BMS, Calibration, ADC 1/2,
+Protection and Error log (replacing Service) until reset/power-off; the flag is RAM only.
 The CLI is not restricted. `statemachine_settings_list()` builds the visible
 list; `current_menu_index` is the position in it.
 
@@ -652,7 +652,7 @@ board attached.
 ### QUADSPI
 W25N01GV NAND flash (CS=PA2, CLK=PA3, IO=PA6/7/PB0/1). Holds the menu icon
 store (`icon_store.c`, seeded from `icon_seed_data.c` via the `flashIcons` CLI
-command). Data logging not yet wired up.
+command) and the error log (`error_log.c`, §8). Data logging not yet wired up.
 
 ### Key GPIO Groups
 | Group | Signals | Notes |
@@ -784,7 +784,8 @@ and CHARGE is not auto-entered. `EXT_ADC_DEBUG` prints the values per channel.
 | `event.c` | 64-entry event queue |
 | `timer.c` | Software millisecond timers on TIM2 |
 | `list.c` | Fixed-pool list used by `timer.c` |
-| `error.c` | Error code queue, printed on the CLI by `error_Work()` from the main loop (not persisted) |
+| `error.c` | Error code queue, printed on the CLI by `error_Work()` from the main loop and passed to the error log |
+| `error_log.c` | Persistent error log in QSPI flash (§8), host-tested |
 | `fault.c` | `fault_halt()`: fault handlers and `Error_Handler` switch the power stage off and print the fault |
 | `watchdog.c` | Independent watchdog (IWDG), register-level; started last in `main()`, kicked once per main-loop iteration |
 | `bq76905.c` | BMS driver (I2C, voltage/current/temp, balancing, SoC) |
@@ -816,7 +817,7 @@ Built with STM32CubeIDE (managed build, `-Os`). The bundled ARM toolchain lives
 under `/opt/st/stm32cubeide_*/plugins/…gnu-tools-for-stm32.*/tools/bin/`.
 
 There is no general unit test harness and no host build of the whole firmware.
-Three host tests compile a HAL-free module with host gcc (stub headers in `tools/stub/`):
+The host tests compile a HAL-free module with host gcc (stub headers in `tools/stub/`):
 - **`tools/test_charge_seq.sh`** — `charge_seq.c`: duty formulas, PRECHARGE
   ramp, phase stepper, deep-discharge recovery start.
 - **`tools/test_vout_region.sh`** — `vout_region.c`: region choice, duty
@@ -825,6 +826,8 @@ Three host tests compile a HAL-free module with host gcc (stub headers in `tools
   and V_HV / V_IN at or below 0.
 - **`tools/test_config_store.sh`** — `config_store.c`: PSVN 2 and 3 conversion,
   same-PSVN load, downgrade and blank EEPROM.
+- **`tools/test_error_log.sh`** — `error_log.c` with a fake NAND flash: repeat
+  count, wrap, reboot, half-written page, bad block.
 
 The automated compile check is
 **`sw/bat_source/tools/check.sh`**, which syntax-compiles every
@@ -854,7 +857,21 @@ link, so section sizes and stack headroom still need a full CubeIDE build.
 
 Errors are queued (guarded against ISR / main-context races; a full queue
 drops the oldest entry) and printed on the CLI by `error_Work()` from the main
-loop. They are **not persisted** and not shown on screen.
+loop.
+
+**Error log** (`error_log.c`): persistent, in the QSPI flash. Logged are new
+protection ERRORs (mode, V_TERM, I_OUT or I_ISO at that moment), BMS safety
+faults, a restart after a fault or by the watchdog, charge timeout / unbalanced
+end of charge and the entries of the error queue above; no warnings. The erase
+blocks 64 and 65 are used in turn, one CRC'd entry per page, so the newest
+64..128 entries survive (icon store: blocks from 0; `eraseFlash Full` and
+STM32CubeProgrammer `-e all` delete the log). The same event again only counts:
+the count is stored in the next entry (`prev_repeats`), so it is lost if the
+power goes off first. At most 32 entries per boot. `error_log_add()` queues in
+RAM, `error_log_work()` writes from the main loop, after the state machine step
+that stopped the outputs. Time stamp from the RTC, uptime if the clock was never
+set. Shown on Settings > Service > Error log and by `errLog`; `errLog clear`
+deletes it (CLI only).
 
 **Fault handlers**: HardFault/MemManage/BusFault/UsageFault/NMI and
 `Error_Handler()` call `fault_halt()` (`fault.c`): IRQs off,
@@ -935,7 +952,7 @@ unconditional per loop iteration — a dead control ISR alone would not trip it
 | 8 | ISOMETER ADC | Fixed (`e5bde9a`): ISOMETER now names its trigger explicitly (`ADC_TRIGGER_HRTIM_HV`, see `mode_table.c`), so the loop rate no longer depends on mode history. The rate was ~11.7 kHz (post-scaler ÷15); TRG5 post-scaler ÷7 (÷4 since the change from 350 to 200 kHz) gives exactly `CTRL_FREQ`, gains unchanged (integral action and ramp ~2.1× faster than before on the bench). |
 | 9 | Charge thresholds | The CC→CV latch and cycle termination both key off the BMS `StackVoltage` against `CTRL_PARAM_CHARGE_END_VOLTAGE_mV` (consistent — this corrects an earlier version of this table, which claimed the latch tested `v_in`). The CV tail's own PI loop, however, now regulates towards `4 × highest cell voltage` rather than `StackVoltage` (see §3, Charging). Under significant cell imbalance, the quantity being latched/terminated on (real `StackVoltage`) and the quantity the CV loop is driving towards (extrapolated `4 × max-cell`) can diverge — untested. Termination also now requires the cell-voltage spread to be ≤ 50 mV, which should catch most of this in practice, but the two-sensor tension itself is unresolved. |
 | 10 | Data logging | QSPI flash driver exists and holds the icon store, but logging is not wired into the application |
-| 11 | Error log | Since `213986a` `error_Work()` runs in the main loop and `error_Write()` prints each queued error on the CLI; a full queue drops the oldest. Still not persisted and not shown on screen. |
+| 11 | Error log | Since `213986a` `error_Work()` runs in the main loop and `error_Write()` prints each queued error on the CLI; a full queue drops the oldest. Now persistent and shown on screen, see "Error log" in §8 (bench check pending). |
 | 12 | Charge start | The multi-phase CHARGE start (§3) has been run on the bench and works with the current tuning (`CTRL_PARAM_CHARGE_PRECHARGE_*`, `CTRL_PARAM_CHARGE_RAMP_s` — see §3 for the values). An audible oscillation/whine was observed while the voltage first rises, clearing after roughly 1 s; suspected but **not confirmed by a scope capture** to be the open-loop, unregulated `PRECHARGE` exciting the `OUT_LV` LC tank near its resonance (10 µH inductor, 33 µF `OUT_LV` bank C22–C36 → ≈8.8 kHz, audible), since nothing damps it while `V_OUT`/`I_OUT` are unmeasured there. Shortening the ramps and raising `PRECHARGE_RATIO` (since lowered to 0.97, see §3) reduced it to where it's no longer a problem in practice, but the mechanism itself is unconfirmed. Remaining open items: the relay settle time (`CTRL_PARAM_CHARGE_RELAY_SETTLE_ms`, datasheet not in the repo) and the duty model (unloaded synchronous boost, PRIM at full duty) are still bench assumptions, not measured. A future `OUT_LV` divider on a spare ADC channel would allow closing the PRECHARGE loop and would let `I_BAT` (already sampled during CHARGE) or a real voltage loop actively damp this instead of relying on tuning alone. |
 | 13 | Deep-discharge charging | The CUV recovery path (§3) has been run on the bench and works — K1 stays closed, the BMS's CUV fault is masked correctly for the run, and recovery current reaches the pack through Q6/Q5's body diode as expected. The `CTRL_PARAM_CHARGE_DEEP_DISCHARGE_CURRENT_mA` (100 mA) target and the reuse of `CTRL_PARAM_CHARGE_RAMP_s` for both the initial 0→10 % ramp and the later 10→100 % handoff once CUV clears are first-pass values, not independently bench-tuned yet — revisit if either ramp turns out too fast/slow in practice. |
 | 14 | LCD driver speed | Fixed (`515be99`): `SPI_PRESCALER_LCD_WRITE` (`lcd.h`) had been left at 16 (10 MHz) since the very first "getting the LCD running" bring-up commit (`317ef30`), a quarter of the 4/40 MHz that `spi.c`'s static `MX_SPI4_Init()` and `bat_source.ioc` (`SPI4.CalculateBaudRate=40.0 MBits/s`) both already specify — the define's own trailing `//4 // 40MHz` was that commit's leftover note of the value actually wanted. `LCD_ReadCmd()` (only called from `LCD_init()`'s panel-ID reads) is what leaves SPI4 at this rate for the rest of runtime, so every draw after boot — splash, menus, this driver's own bulk `LCD_Fill`/`LCD_WriteData` transfers — ran 4× slower than the hardware is configured for. Restored to 4/40 MHz. **Not yet verified on the bench**: nothing in the repo documents 16 as a deliberate signal-integrity fallback, but that possibility can't be ruled out without hardware; if 40 MHz proves unreliable, try 8 (20 MHz) before reverting. |

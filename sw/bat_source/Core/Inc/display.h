@@ -64,6 +64,8 @@ void display_update_settings_detail(uint8_t submenu_index);
 /* Service PIN screen: digits before pos shown as '*', pos highlighted, rest '-'. */
 void display_service_pin(const uint8_t *digits, uint8_t pos);
 void display_service_pin_wrong(void);
+#define DISPLAY_ERROR_LOG_ROWS 6 // entries per screen
+void display_error_log(uint8_t first);
 /* Red status line on the Storage mode screen. */
 void display_storage_message(const char *msg);
 

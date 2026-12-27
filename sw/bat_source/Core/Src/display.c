@@ -25,6 +25,7 @@
 #include "config_store.h"
 #include "ext_range.h"
 #include "icon_store.h"
+#include "error_log.h"
 #include "version.h"
 #include "protection.h"
 #include "protection_param.h"
@@ -874,7 +875,8 @@ static const char *const SETTINGS_ITEMS[STATEMACHINE_SETTINGS_MODE_LENGTH] = {
 		[STATEMACHINE_SETTINGS_MODE_PROTECTION] = "Protection",
 		[STATEMACHINE_SETTINGS_MODE_ABOUT] = "About",
 		[STATEMACHINE_SETTINGS_MODE_SERVICE] = "Service",
-		[STATEMACHINE_SETTINGS_MODE_STORAGE] = "Storage mode", };
+		[STATEMACHINE_SETTINGS_MODE_STORAGE] = "Storage mode",
+		[STATEMACHINE_SETTINGS_MODE_ERROR_LOG] = "Error log", };
 
 /**
  * @brief Draws the visible Settings list.
@@ -889,7 +891,7 @@ void display_show_settings_list(uint8_t submenu_index) {
 	draw_footer("ESC: Back", "OK: Open");
 
 	for (int i = 0; i < n; i++) {
-		int16_t y = STATUS_H + 16 + i * 22;
+		int16_t y = STATUS_H + 8 + i * 20;
 		uint8_t selected = (i == submenu_index);
 
 		LCD_PutStr(selected ? 26 : 16, y, (char*) SETTINGS_ITEMS[list[i]], FONT_SMALL,
@@ -1104,6 +1106,28 @@ static void update_settings_protection(void) {
 				snprintf(text + n, sizeof(text) - n, "%4i \260C", temps[i]);
 		}
 		LCD_PutStr(16, STATUS_H + 8 + i * 15, text, FONT_TINY, level_color(level, C_GREEN), C_BLACK);
+	}
+}
+
+/**
+ * @brief Draws the error log, newest entry first.
+ * @param first Entry in the top row, 0 = newest.
+ */
+void display_error_log(uint8_t first) {
+	char line2[sizeof(text)];
+
+	UG_FillFrame(0, STATUS_H, LCD_WIDTH - 1, FOOTER_Y - 1, C_BLACK);
+	if (error_log_count() == 0)
+		LCD_PutStr(16, STATUS_H + 12, "No entries", FONT_SMALL, TEXT_PRIMARY, C_BLACK);
+	for (uint8_t i = 0; i < DISPLAY_ERROR_LOG_ROWS && first + i < error_log_count(); i++) {
+		int16_t y = STATUS_H + 5 + i * 31;
+
+		if (!error_log_format(first + i, text, line2, 39)) { // 39: width of the screen
+			strcpy(text, "(unreadable)");
+			line2[0] = '\0';
+		}
+		LCD_PutStr(6, y, text, FONT_TINY, TEXT_PRIMARY, C_BLACK);
+		LCD_PutStr(14, y + 14, line2, FONT_TINY, TEXT_SECONDARY, C_BLACK);
 	}
 }
 

@@ -40,6 +40,7 @@
 #include "ext_range.h"
 #include "protection.h"
 #include "watchdog.h"
+#include "error_log.h"
 #include "emc_monitor.h"
 #include "cli_flash_test.h"
 
@@ -113,6 +114,7 @@ void cmd_setSerial(void);
 void cmd_flashIcons(void);
 void cmd_printProtection(void);
 void cmd_wdtTest(void);
+void cmd_errLog(void);
 #ifdef EMI_DEBUG
 void cmd_emcReport(void);
 #endif
@@ -166,7 +168,8 @@ void (*cmd_func[])(void) = {
 	cmd_flashIcons,
 	cmd_printProtection,
 	cmd_set1ARef,
-	cmd_wdtTest
+	cmd_wdtTest,
+	cmd_errLog
 #ifdef EMI_DEBUG
 	,
 	cmd_emcReport
@@ -216,7 +219,8 @@ const char *cmd_str[] = {
 		"flashIcons",
 		"pProt",
 		"set1ARef",
-		"wdtTest"
+		"wdtTest",
+		"errLog"
 #ifdef EMI_DEBUG
 		,
 		"emcReport"
@@ -266,7 +270,8 @@ const char *cmd_arg_str[] = {
 		"flashIcons",
 		"pProt -- print protection status per source",
 		"set1ARef [12-bit DAC value]",
-		"wdtTest [isr] -- hang the main loop (or stop the control ISR) on purpose; the watchdog should reset the board in ~2 s"
+		"wdtTest [isr] -- hang the main loop (or stop the control ISR) on purpose; the watchdog should reset the board in ~2 s",
+		"errLog [clear] -- print the error log, newest first, or delete it"
 #ifdef EMI_DEBUG
 		,
 		"emcReport -- EMC monitor summary per channel"
@@ -1525,6 +1530,25 @@ void cmd_flashIcons(void) {
 	} else {
 		printf("Icon store flash FAILED.\r\n");
 	}
+}
+
+/** Prints the error log or deletes it. */
+void cmd_errLog(void) {
+	char line1[64], line2[64];
+
+	CLI_CHECK_ARG_CNT_MAX(1);
+	if (number_of_args == 1) {
+		if (strcmp(arg_locs[1], "clear") != 0)
+			printf("errLog [clear]\r\n");
+		else
+			printf("Error log %s\r\n", error_log_clear() == 0 ? "deleted" : "NOT deleted");
+		return;
+	}
+	uint8_t n = error_log_count();
+	printf("%u entries\r\n", n);
+	for (uint8_t i = 0; i < n; i++)
+		if (error_log_format(i, line1, line2, sizeof(line1)))
+			printf("%3u  %s | %s\r\n", i, line1, line2);
 }
 
 /**
