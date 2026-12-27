@@ -16,8 +16,8 @@
 #define CTRL_PARAM_SW_FREQ_LOW  50000
 #define CTRL_PARAM_CONST_DUTY_HIGH 0.985
 #define CTRL_PARAM_CONST_DUTY_LOW 0.015
-// TRG5 post-scaler (hrtim.c, .ioc) must give 2 * CTRL_FREQ: 250 kHz / 5.
-#define CTRL_PARAM_SW_FREQ_HV 250000
+// TRG5 post-scaler (hrtim.c, .ioc) must give 2 * CTRL_FREQ: 200 kHz / 4.
+#define CTRL_PARAM_SW_FREQ_HV 200000
 
 // Bench-tuned at V_in ~13 V, light load (1 A limiter not exercised).
 #define CTRL_PARAM_VOLTAGE_BOOST_P 0.005F
@@ -108,10 +108,10 @@
 
 #define CTRL_PARAM_HV_VOLTAGE_P 0.001F
 #define CTRL_PARAM_HV_VOLTAGE_I (0.1F/CTRL_FREQ)
-#define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH 0.25F
+#define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH 0.5F
 #define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_LOW 0.0F
 // Further duty limits, see hv_duty_limit().
-#define CTRL_PARAM_HV_DUTY_VBAT_V 5.6F // V_bat * duty; valid for CTRL_PARAM_SW_FREQ_HV
+#define CTRL_PARAM_HV_DUTY_VBAT_V 6.2F // V_bat * duty; valid for CTRL_PARAM_SW_FREQ_HV
 #define CTRL_PARAM_HV_TURNS_RATIO 30.0F // 3 x 80 : 8 turns
 #define CTRL_PARAM_HV_DEMAG_MARGIN 0.9F
 
@@ -122,7 +122,7 @@
 // Limiter headroom (see CTRL_PARAM_LIMITER_HEADROOM): 0.05 duty. The HV
 // voltage P on the noisy internal v_hv jitters the duty by > 0.004 per tick;
 // 0.02 capped that jitter and held 500 V at 400 V (bench).
-#define CTRL_PARAM_HV_LIMITER_HEADROOM 0.2F
+#define CTRL_PARAM_HV_LIMITER_HEADROOM 0.1F
 
 // ---- EMI test mode (see EMI_DEBUG in statemachine.h) ---------------
 // HV flyback runs open-loop at a fixed duty while the LV converter regulates

@@ -87,7 +87,7 @@ static const mode_descriptor_t mode_table[STATEMACHINE_MODE_RESERVED] = {
      * Triggers off HV (TRG5 / Timer C), the converter this mode actually
      * controls, so the loop rate does not depend on mode history.
      *
-     * HV at CTRL_PARAM_SW_FREQ_HV (250 kHz), TRG5 post-scaler 5 and the
+     * HV at CTRL_PARAM_SW_FREQ_HV (200 kHz), TRG5 post-scaler 4 and the
      * halving in HAL_ADC_ConvCpltCallback() give exactly CTRL_FREQ. */
     [STATEMACHINE_MODE_ISOMETER] = {
         .ctrl_mode   = CTRL_MODE_ISOMETER,

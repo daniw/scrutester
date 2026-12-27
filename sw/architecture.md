@@ -46,7 +46,7 @@ The BQ76905 monitors each cell, measures pack current via a 5 mΩ shunt, and con
 - **Purpose**: Generate up to 500 V for insulation resistance testing
 - **Primary switch**: 200 V MOSFET driven by 1EDN7512B gate driver
 - **Transformer**: Custom RM5 core, 8-turn primary
-- **Control**: PWM via HRTIM at 250 kHz, RCD snubber on primary switch node
+- **Control**: PWM via HRTIM at 200 kHz, RCD snubber on primary switch node
 
 ### Output Stage
 - Output relays K1 (converter output ↔ jacks) and K2 (HV flyback path), both normally closed, opened by driving `OUT_SEL_HV` / `OUT_SEL_ISO` high, for galvanic isolation between measurement paths
@@ -207,7 +207,7 @@ and decimates by 2 (`adc_interrupt_cnt`). The trigger is the mode's
 |-------|-------------|--------|
 | 60V_OUT, 10A_OUT, RESISTANCE_1A/1mA, EMI | TRG7 (`ADC_TRIGGER_HRTIM_FIXED`) | Timer D, fixed 1 MHz, no outputs, ÷20. PRIM/SEK change frequency per region, and the sample sits at a fixed point of the sync frame |
 | CHARGE | TRG3 (`ADC_TRIGGER_HRTIM_SEK`) | Timer E (SEK, 1 MHz), ÷20 |
-| ISOMETER | TRG5 (`ADC_TRIGGER_HRTIM_HV`) | Timer C (HV, 250 kHz), ÷5 |
+| ISOMETER | TRG5 (`ADC_TRIGGER_HRTIM_HV`) | Timer C (HV, 200 kHz), ÷4 |
 | IDLE | TRG1 (`ADC_TRIGGER_HRTIM_PRIM`) | Timer B (PRIM), ÷20; no loop |
 | VOLTMETER, AMPMETER, SETTINGS | none | keep the previous trigger |
 
@@ -275,14 +275,14 @@ the duty, but on overload the I part winds down freely (take-over time ~
 h / (Ki * overcurrent)). Resetting it every tick made the limiter I gain useless:
 it only capped when Kp * overcurrent exceeded the headroom (> 8 A). Without any
 headroom, noise capped the duty on random ticks and dragged the voltage I part
-(bench). The headroom is per limiter: ISOMETER uses `CTRL_PARAM_HV_LIMITER_HEADROOM` (0.2 of its 0.25 ceiling = 0.05 duty), because the HV voltage P on the internal `v_hv` jitters the duty per tick and 0.02 capped the jitter and held 500 V at 400 V (bench); the headroom must exceed the tick-to-tick duty jitter. Limiter I default 20/s. Gains bench-tuned at V_in ~13 V, light load; limiter bench-checked in 60V and 10A.
+(bench). The headroom is per limiter: ISOMETER uses `CTRL_PARAM_HV_LIMITER_HEADROOM` (0.1 of its 0.5 ceiling = 0.05 duty), because the HV voltage P on the internal `v_hv` jitters the duty per tick and 0.02 capped the jitter and held 500 V at 400 V (bench); the headroom must exceed the tick-to-tick duty jitter. Limiter I default 20/s. Gains bench-tuned at V_in ~13 V, light load; limiter bench-checked in 60V and 10A.
 
 **HV duty limit** (ISOMETER, `hv_duty_limit()`): the HVVoltage PI is limited each
-tick to the lowest of `CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH` (0.25), 5.6 V / V_IN
-(on-time; above 0.25 with the 4-cell pack, so it only matters once the 0.25 is
-removed) and 0.9 * Vr / (Vr + V_IN) with Vr = V_HV / 30 (core demagnetises
+tick to the lowest of `CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH` (0.5), 6.2 V / V_IN
+(on-time; below 0.5 for V_IN > 12.4 V, so normally the ceiling with the 4-cell
+pack) and 0.9 * Vr / (Vr + V_IN) with Vr = V_HV / 30 (core demagnetises
 within the off-time). At V_HV = 0 the limit is 0 and the converter starts on the
-HRTIM minimum pulse (0.94 %). A change of the lowest limit is printed on the CLI
+HRTIM minimum pulse (0.75 %). A change of the lowest limit is printed on the CLI
 in `DEBUG` builds (CubeIDE Debug configuration; `ctrl_main_hv_limit_log()`, polled every statemachine tick).
 
 **Parked-leg sync and pulse skipping** (60V, 10A and RESISTANCE_1A/1mA modes,
@@ -523,7 +523,7 @@ drawn one item per tick.
 ADC5 uses 256× hardware oversampling with 4-bit right shift (effective 16-bit result).
 
 `adc_configure_mode()` re-points triggers and channels per operating mode.
-HRTIM ADC triggers: TRG1 ← Timer B (PRIM, ÷20), TRG5 ← Timer C (HV, ÷5),
+HRTIM ADC triggers: TRG1 ← Timer B (PRIM, ÷20), TRG5 ← Timer C (HV, ÷4),
 TRG3 ← Timer E (SEK, ÷20), TRG7 ← Timer D (fixed 1 MHz, no outputs, ÷20 —
 `ADC_TRIGGER_HRTIM_FIXED`, used by 60V/EMI, 10A and RESISTANCE: fixed phase in
 the sync frame; configured in `bat_source.ioc`).
@@ -916,7 +916,7 @@ unconditional per loop iteration — a dead control ISR alone would not trip it
 | 5 | Isolation meas. | 129 µA offset on isolation current channel (op-amp input leakage). Calibratable per unit (`zeroCal`); since `213986a` the internal `I_ISO` channel defaults to a gain/offset instead of 0 (0.1 mV/uA, bench-verified), ISOMETER uses the external ADC channel. |
 | 6 | Voltage ref | Reference rail requires output load capacitor for stability |
 | 7 | PID tuning | Bench-tuned: Buck, Boost, FourSwitch (V_in ~13 V, light load) and Current (P > 0.01 oscillates, I > 3.5 unstable). Still initial values: BoostIoutLimit (limiter bench-checked in 60V and 10A), ChargeCurrent (I 0.02/s, bench: 0.1/s oscillated on the slow BMS current), ChargeVoltage, HVVoltage, HVCurrent, 10AVoltLimit (= buck gains), and the EMI parameters. The I gains are limited by the ~246 Hz external ADC that feeds the I-terms (#19). Treat the first run of an untuned loop as a bench bring-up. |
-| 8 | ISOMETER ADC | Fixed (`e5bde9a`): ISOMETER now names its trigger explicitly (`ADC_TRIGGER_HRTIM_HV`, see `mode_table.c`), so the loop rate no longer depends on mode history. The rate was ~11.7 kHz (post-scaler ÷15); TRG5 post-scaler ÷7 (÷5 since the change from 350 to 250 kHz) gives exactly `CTRL_FREQ`, gains unchanged (integral action and ramp ~2.1× faster than before on the bench). |
+| 8 | ISOMETER ADC | Fixed (`e5bde9a`): ISOMETER now names its trigger explicitly (`ADC_TRIGGER_HRTIM_HV`, see `mode_table.c`), so the loop rate no longer depends on mode history. The rate was ~11.7 kHz (post-scaler ÷15); TRG5 post-scaler ÷7 (÷4 since the change from 350 to 200 kHz) gives exactly `CTRL_FREQ`, gains unchanged (integral action and ramp ~2.1× faster than before on the bench). |
 | 9 | Charge thresholds | The CC→CV latch and cycle termination both key off the BMS `StackVoltage` against `CTRL_PARAM_CHARGE_END_VOLTAGE_mV` (consistent — this corrects an earlier version of this table, which claimed the latch tested `v_in`). The CV tail's own PI loop, however, now regulates towards `4 × highest cell voltage` rather than `StackVoltage` (see §3, Charging). Under significant cell imbalance, the quantity being latched/terminated on (real `StackVoltage`) and the quantity the CV loop is driving towards (extrapolated `4 × max-cell`) can diverge — untested. Termination also now requires the cell-voltage spread to be ≤ 50 mV, which should catch most of this in practice, but the two-sensor tension itself is unresolved. |
 | 10 | Data logging | QSPI flash driver exists and holds the icon store, but logging is not wired into the application |
 | 11 | Error log | Since `213986a` `error_Work()` runs in the main loop and `error_Write()` prints each queued error on the CLI; a full queue drops the oldest. Still not persisted and not shown on screen. |

@@ -79,7 +79,7 @@ LV output modes (60V\_OUT, 10A\_OUT, both resistance modes, EMI) use Timer D,
 which has no outputs and runs at a fixed \qty{1}{\mega\hertz} ($\div20$), as
 the primary and secondary legs change frequency with the operating region;
 CHARGE uses the secondary timer (\qty{1}{\mega\hertz}, $\div20$) and
-ISOMETER the flyback timer (\qty{250}{\kilo\hertz}, $\div5$). Every
+ISOMETER the flyback timer (\qty{200}{\kilo\hertz}, $\div4$). Every
 integral gain and startup ramp is scaled by this rate, so changing the
 switching frequency or post-scaler changes the effective loop tuning.
 

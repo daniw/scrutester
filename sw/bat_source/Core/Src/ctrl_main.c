@@ -914,7 +914,7 @@ static volatile hv_limit_source_t hv_limit_source = HV_LIMIT_DEMAG; // set by th
 
 /** @brief Prints a change of the HV duty limit source. Main context only. */
 void ctrl_main_hv_limit_log(void) {
-	static const char *const names[] = { "fixed", "5.6V/V_IN", "demag" };
+	static const char *const names[] = { "fixed", "on-time", "demag" };
 	static hv_limit_source_t printed = HV_LIMIT_DEMAG; // the source at V_HV = 0
 	hv_limit_source_t source = hv_limit_source;
 

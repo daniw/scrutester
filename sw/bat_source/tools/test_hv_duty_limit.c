@@ -13,13 +13,13 @@ static void check(int32_t v_bat_mV, int32_t v_hv_mV, float limit,
 }
 
 int main(void) {
-	check(16000, 500000, 0.25F, HV_LIMIT_FIXED);
-	check(40000, 500000, 0.14F, HV_LIMIT_VOLT_SECOND); // 5.6 V / 40 V
+	check(10000, 500000, 0.5F, HV_LIMIT_FIXED);
+	check(16000, 500000, 0.3875F, HV_LIMIT_VOLT_SECOND); // 6.2 V / 16 V
 	check(16000, 60000, 0.1F, HV_LIMIT_DEMAG);         // Vr = 2 V: 0.9 * 2 / 18
 	check(16000, 0, 0.0F, HV_LIMIT_DEMAG);             // start
 	check(16000, -500, 0.0F, HV_LIMIT_DEMAG);          // offset noise
-	check(0, 500000, 0.25F, HV_LIMIT_FIXED);           // no division by zero
-	check(-20, 500000, 0.25F, HV_LIMIT_FIXED);
+	check(0, 500000, 0.5F, HV_LIMIT_FIXED);            // no division by zero
+	check(-20, 500000, 0.5F, HV_LIMIT_FIXED);
 	puts("hv_duty_limit: OK");
 	return 0;
 }
