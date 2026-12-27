@@ -13,8 +13,8 @@
  *              OUT_LV to CTRL_PARAM_CHARGE_PRECHARGE_RATIO * V_term. OUT_LV
  *              has no ADC channel (V_OUT, V_TERM and I_OUT are all on the
  *              jack side of the relay), so the duty comes from V_IN alone.
- *   CLOSE      relay commanded closed while the SEK duty is stepped to the
- *              zero-current duty for the charger voltage; wait for the relay.
+ *   CLOSE      relay commanded closed, SEK duty kept at the PRECHARGE target
+ *              (just below the charger, no back-feed); wait for the relay.
  *   CC_RAMP    current loop, reference ramps from 0 A, PI preloaded so the
  *              current starts at ~0.
  *   CV         existing constant-voltage tail.

@@ -211,10 +211,10 @@
 // behind the output relay) has no ADC channel, so PRECHARGE is open-loop and
 // its accuracy is only as good as V_IN and the duty model.
 
-// PRECHARGE target for the converter output node, as a fraction of the
-// charger voltage. Kept below 1.0 so an open-loop error cannot overshoot the
-// charger.
-#define CTRL_PARAM_CHARGE_PRECHARGE_RATIO 0.99F
+// Target for the converter output node in PRECHARGE and CLOSE, as a fraction of
+// the charger voltage. Must stay below the charger: no current back into it.
+// Open loop lands ~1.8 % above the target (bench).
+#define CTRL_PARAM_CHARGE_PRECHARGE_RATIO 0.98F
 // PRIM duty ramp (PRIM_START_FRACTION -> full, like the 60V boost start),
 // then the SEK duty ramp towards the target, then a hold before the relay
 // is closed. SEK duty range of the open-loop boost, own copy of the 60V

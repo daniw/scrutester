@@ -98,9 +98,9 @@ uint16_t ctrl_main_poti_max(ctrl_mode_t mode);
 /* CHARGE phase hand-offs, main context only (see charge_seq.h). Both require
  * the ISR to be parked in CHG_PHASE_CLOSE and do nothing otherwise. */
 
-/* Called right after the output relay was commanded closed: steps the SEK
- * duty to the zero-current duty for the present V_in/V_term and preloads the
- * charge-current PI so the current starts at ~0. */
+/* Called right after the output relay was commanded closed: keeps the SEK
+ * duty at the PRECHARGE target for the present V_in/V_term and preloads the
+ * charge-current PI with it. */
 void ctrl_main_charge_handover(int32_t v_in_mV, int32_t v_term_mV);
 /* Called once the relay has settled: the current reference starts ramping
  * from 0 A. */

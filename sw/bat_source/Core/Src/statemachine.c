@@ -1176,9 +1176,8 @@ static void statemachine_step_charge(void) {
 		case CHG_ACT_CLOSE_RELAY:
 			// The relays are normally closed: OUT_SEL_HV low = K1 closed, which
 			// connects the converter output to the charger. The hand-over
-			// steps the SEK duty to the zero-current duty at the same moment,
-			// so OUT_LV is already at the charger voltage when the contacts
-			// meet (and the current loop starts from ~0 A).
+			// keeps OUT_LV just below the charger voltage, so nothing flows
+			// back into the charger when the contacts meet.
 			aux_io_ctrl_manual_set_io(GPIO_OUT_SEL_HV, 0);
 			ctrl_main_charge_handover(adc_data.converted.v_in_filt,
 					adc_data.converted.v_term_ext_mv);

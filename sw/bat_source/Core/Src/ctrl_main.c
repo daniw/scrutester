@@ -474,7 +474,9 @@ void ctrl_main_charge_handover(int32_t v_in_mV, int32_t v_term_mV) {
 	if (ctrl_main_handle.charge_phase != CHG_PHASE_CLOSE)
 		return;
 
-	float d0 = charge_seq_zero_current_duty(v_in_mV, v_term_mV);
+	// Same target as PRECHARGE: OUT_LV stays below the charger, no back-feed.
+	float d0 = charge_seq_zero_current_duty(v_in_mV,
+			charge_seq_precharge_target_mV(v_term_mV));
 	ctrl_PID_reset(&ctrl_pi_charge_current);
 	ctrl_pi_charge_current.ref = 0.0F;
 	// D = CONST_DUTY_HIGH - action is what ctrl_apply_inverted_sek_duty()
