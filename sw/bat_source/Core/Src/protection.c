@@ -105,6 +105,11 @@ static uint8_t protection_debounce(uint8_t *ticks, uint8_t over) {
 	return *ticks >= PROTECTION_LIMIT_DEBOUNCE_TICKS;
 }
 
+/** @brief Ext channel ch overranged at its widest range (0). */
+static uint8_t protection_over_range0(uint8_t ch) {
+	return ext_range_overrange(ch) && ext_range_active(ch) == 0;
+}
+
 /**
  * @brief Checks the limits of the given mode and latches a trip.
  * @param mode Current statemachine mode.
@@ -123,14 +128,15 @@ static uint16_t protection_check_limits(statemachine_modes_t mode) {
 	const protection_limit_t *l = &protection_limits[mode];
 	int32_t v = labs(adc_data.converted.v_term_ext_mv);
 	int32_t i = labs(adc_data.converted.i_out_ext_mA);
-	// An overranged channel counts as over its limit (ext_range_is_over()).
+	// Overrange trips only at range 0. A smaller range only shows OL; the
+	// fixed mode ranges clip above their limits, so the value still trips.
 	uint8_t over_v = l->v_max_mV
-			&& (v > l->v_max_mV || ext_range_is_over(EXT_CH_V_TERM));
+			&& (v > l->v_max_mV || protection_over_range0(EXT_CH_V_TERM));
 	uint8_t over_i = (l->i_max_mA
-			&& (i > l->i_max_mA || ext_range_is_over(EXT_CH_I_OUT)))
+			&& (i > l->i_max_mA || protection_over_range0(EXT_CH_I_OUT)))
 			|| (l->iso_max_uA
 					&& (adc_data.converted.i_iso_ext_uA > l->iso_max_uA
-							|| ext_range_is_over(EXT_CH_I_ISO)));
+							|| protection_over_range0(EXT_CH_I_ISO)));
 
 	if (protection_debounce(&protection_limit_ticks_v, over_v))
 		protection_limit_latch |= PROTECTION_SRC_LIMIT_V;

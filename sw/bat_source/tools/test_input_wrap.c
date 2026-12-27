@@ -47,6 +47,15 @@ int main(void) {
 	input_encoder_wrap_reset(&w, 5);
 	CHECK(input_encoder_read_wrapped(&w, 9) == 5);
 
+	/* decade value: linear below 10 steps, then 90 detents per decade */
+	CHECK(input_encoder_decade_value(0, 100.0f) == 0.0f);
+	CHECK(input_encoder_decade_value(9, 100.0f) == 900.0f);
+	CHECK(input_encoder_decade_value(10, 100.0f) == 1000.0f);
+	CHECK(input_encoder_decade_value(99, 100.0f) == 9900.0f);
+	CHECK(input_encoder_decade_value(100, 100.0f) == 10000.0f);
+	CHECK(input_encoder_decade_value(101, 100.0f) == 11000.0f);
+	CHECK(input_encoder_decade_value(280, 100.0f) == 1000000.0f);
+
 	printf(fails ? "FAILED\n" : "OK\n");
 	return fails != 0;
 }

@@ -138,22 +138,22 @@ static void statemachine_charge_finish(const char *msg, uint8_t error);
 static void statemachine_clear_mode_error(void);
 static uint8_t statemachine_ovp_lockout(void);
 
-/* Encoder-dialed reference value step per channel (in the channel's native
- * unit) for the optional gain calibration step. V_TERM/I_OUT reuse the same
- * per-detent scale already used for their live setpoints (ctrl_main.c's
- * CTRL_MODE_60V/CTRL_MODE_10A); the others are new, sized to give a sensible
- * dial range for typical reference values on that channel. */
-static const float CALIBRATION_REFERENCE_STEP[CAL_CH_COUNT] = {
-		[CAL_CH_V_TERM] = 500.0f,   // mV/detent, max ~63V
-		[CAL_CH_V_SENS] = 50000.0f, // uV/detent, max ~6.3V
-		[CAL_CH_V_OUT] = 500.0f,    // mV/detent, max ~63V
-		[CAL_CH_V_HV] = 10000.0f,   // mV/detent, max ~1270V
-		[CAL_CH_I_OUT] = 100.0f,    // mA/detent, max ~12.7A
-		[CAL_CH_I_ISO] = 100.0f,    // uA/detent, max ~12.7mA
-		[CAL_CH_V_IN] = 500.0f,     // mV/detent, max ~63V (battery stack
-		                            // rail, nominal ~14V, ADC full scale
-		                            // ~51V per ADC_VIN_GAIN_MV)
+/* Gain step reference dial per channel (native unit): finest step and
+ * maximum, see input_encoder_decade_value(). */
+static const struct {
+	float step;
+	float max;
+} CALIBRATION_REFERENCE[CAL_CH_COUNT] = {
+		[CAL_CH_V_TERM] = { 100.0f, 1000000.0f },  // mV
+		[CAL_CH_V_SENS] = { 1000.0f, 5000000.0f }, // uV
+		[CAL_CH_V_OUT]  = { 100.0f, 60000.0f },    // mV
+		[CAL_CH_V_HV]   = { 100.0f, 1200000.0f },  // mV
+		[CAL_CH_I_OUT]  = { 10.0f, 10000.0f },     // mA
+		[CAL_CH_I_ISO]  = { 1.0f, 10000.0f },      // uA
+		[CAL_CH_V_IN]   = { 100.0f, 60000.0f },    // mV
 };
+static input_encoder_clamp_t calibration_ref_clamp;
+static int32_t calibration_ref_n_max;
 
 void statemachine_init(void) {
 	statemachine_handle.output_on = 0;
@@ -317,9 +317,48 @@ static void statemachine_step_service_pin(void) {
  * neither of which reassign current_mode while navigating Settings/
  * Calibration) so the Settings list, and whatever real mode is picked
  * next, aren't left with calibration's V_OUT/ISOMETER routing. */
+/**
+ * @brief Calibration: hardware for ch's zero and gain steps. V_TERM: both
+ * relays open (as VOLTMETER). I_OUT: as AMPMETER (K1 closed, SEK
+ * half-bridge shorted). Others: SETTINGS as is.
+ * @return 0 if refused: voltage at the terminals (I_OUT short).
+ */
+static uint8_t statemachine_calibration_hw_on(calibration_channel_t ch) {
+	if (ch == CAL_CH_V_TERM) {
+		aux_io_ctrl_set_config(STATEMACHINE_MODE_VOLTMETER, 0);
+	} else if (ch == CAL_CH_I_OUT) {
+		if (adc_data.converted.v_term_ext_mv_filt >= 500)
+			return 0;
+		aux_io_ctrl_set_config(STATEMACHINE_MODE_AMPMETER, 0);
+		hrtim_sek_force_short();
+		aux_io_ctrl_manual_set_io(GPIO_CONV_CTRL_EN, 1);
+	}
+	return 1;
+}
+
+/** @brief Calibration: back to the SETTINGS hardware state. */
+static void statemachine_calibration_hw_off(void) {
+	aux_io_ctrl_manual_set_io(GPIO_CONV_CTRL_EN, 0);
+	hrtim_sek_restore();
+	aux_io_ctrl_set_config(STATEMACHINE_MODE_SETTINGS, 0);
+}
+
+/** @brief Calibration gain step: reference dial back to 0. */
+static void statemachine_calibration_ref_reset(void) {
+	float max = CALIBRATION_REFERENCE[calibration_selected_channel].max;
+	float step = CALIBRATION_REFERENCE[calibration_selected_channel].step;
+
+	calibration_ref_n_max = 0;
+	while (input_encoder_decade_value(calibration_ref_n_max + 1, step) <= max)
+		calibration_ref_n_max++;
+	input_encoder_clamp_reset(&calibration_ref_clamp, 0);
+}
+
 /** @brief Calibration: back to the channel list. */
 static void statemachine_calibration_to_list(void) {
 	calibration_ui_state = 0;
+	statemachine_calibration_hw_off();
+	ext_range_apply_mode(statemachine_handle.current_mode); // drop the gain step's range
 	input_encoder_wrap_reset(&list_wrap, calibration_selected_channel);
 	display_calibration_enter(calibration_selected_channel, 0);
 }
@@ -334,6 +373,10 @@ static void statemachine_step_calibration(void) {
 		}
 		display_calibration_update(calibration_selected_channel, 0, 0.0f);
 		if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
+			if (!statemachine_calibration_hw_on(calibration_selected_channel)) {
+				display_show_mode_error("ERROR: Remove external Voltage");
+				break;
+			}
 			calibration_ui_state = 1;
 			calibration_gain_run_start(calibration_selected_channel);
 			display_calibration_enter(calibration_selected_channel, 1);
@@ -349,17 +392,17 @@ static void statemachine_step_calibration(void) {
 		if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
 			calibration_zero(calibration_selected_channel);
 			calibration_ui_state = 2;
-			input_encoder_reset(0);
+			statemachine_calibration_ref_reset();
 			display_calibration_enter(calibration_selected_channel, 2);
 		}
-		if (esc_button_pressed == STATEMACHINE_BUTTON_CLICK) {
-			calibration_ui_state = 0;
-			display_calibration_enter(calibration_selected_channel, 0);
-		}
+		if (esc_button_pressed == STATEMACHINE_BUTTON_CLICK)
+			statemachine_calibration_to_list();
 		break;
 	case 2: { // optional gain step
-		float reference_value = input_encoder_read()
-				* CALIBRATION_REFERENCE_STEP[calibration_selected_channel];
+		float reference_value = input_encoder_decade_value(
+				input_encoder_read_clamped(&calibration_ref_clamp, 0, calibration_ref_n_max),
+				CALIBRATION_REFERENCE[calibration_selected_channel].step);
+		calibration_select_ref_range(calibration_selected_channel, reference_value);
 		display_calibration_update(calibration_selected_channel, 2, reference_value);
 		if (ok_button_pressed == STATEMACHINE_BUTTON_CLICK) {
 			calibration_status_t status = calibration_set_gain(
@@ -370,7 +413,7 @@ static void statemachine_step_calibration(void) {
 						status == CALIBRATION_STATUS_RANGE ? 5 : 3);
 			} else if (calibration_ext_index(calibration_selected_channel) >= 0) {
 				// Ext channel: stay for the next range, ESC ends the run.
-				input_encoder_reset(0);
+				statemachine_calibration_ref_reset();
 				display_calibration_enter(calibration_selected_channel, 6);
 			} else {
 				statemachine_calibration_to_list();

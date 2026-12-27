@@ -215,8 +215,7 @@ void ext_range_set(uint8_t ch, uint8_t policy) {
 }
 
 void ext_range_auto_hold(uint8_t ch, uint8_t hold) {
-	st[ch].hold = hold;
-	st[ch].up_ticks = 0;
+	st[ch].hold = hold; // called every tick: ext_range_step() clears up_ticks while held
 }
 
 uint8_t ext_range_active(uint8_t ch) {

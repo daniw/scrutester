@@ -21,9 +21,6 @@ extern statemachine_t statemachine_handle;
 // Ext zero sweep: one sample per ~frame (4 ms), wait for a range switch.
 #define CALIBRATION_EXT_SAMPLE_DELAY_MS 5
 #define CALIBRATION_RANGE_WAIT_MS 100
-// Auto-ranging for gainCal: stable for this many ticks, give up after the other.
-#define CALIBRATION_AUTO_STABLE_TICKS 30
-#define CALIBRATION_AUTO_TIMEOUT_TICKS 200
 
 /* Bounds for a computed/supplied gain to be accepted by
  * calibration_set_gain()/calibration_set_gain_raw(). The real per-channel
@@ -471,25 +468,16 @@ calibration_status_t calibration_set_gain_raw(calibration_channel_t ch, float ga
 	return CALIBRATION_STATUS_OK;
 }
 
-/* Lets ext channel e settle on its auto-ranged range for the applied
- * reference. The state machine tick is not running inside a blocking
- * command, so the auto-ranging is stepped here. */
-static void calibration_auto_range(uint8_t e) {
-	uint8_t last = ext_range_active(e);
-	uint8_t stable = 0;
+int8_t calibration_select_ref_range(calibration_channel_t ch, float reference_value) {
+	int8_t e = calibration_ext_index(ch);
+	uint8_t r = EXT_RANGE_COUNT - 1;
 
-	ext_range_set(e, EXT_RANGE_AUTO);
-	for (uint16_t t = 0; t < CALIBRATION_AUTO_TIMEOUT_TICKS && stable < CALIBRATION_AUTO_STABLE_TICKS; t++) {
-		HAL_Delay(STATEMACHINE_STEP_PERIOD_mS);
-		watchdog_kick();
-		ext_range_step();
-		if (ext_range_settling(e) || ext_range_active(e) != last) {
-			last = ext_range_active(e);
-			stable = 0;
-		} else {
-			stable++;
-		}
-	}
+	if (e < 0)
+		return -1;
+	while (r > 0 && fabsf(reference_value) > (float) ext_range_label_value((uint8_t) e, r))
+		r--;
+	ext_range_set((uint8_t) e, r);
+	return (int8_t) r;
 }
 
 /* Samples and commits the gain at the active range of ext channel e (-1:
@@ -554,9 +542,11 @@ calibration_status_t calibration_set_gain(calibration_channel_t ch, float refere
 
 	if (ch >= CAL_CH_COUNT)
 		return CALIBRATION_STATUS_ERR;
-	if (e >= 0)
-		calibration_auto_range((uint8_t) e);
-	status = calibration_commit_gain(ch, reference_value, e);
+	if (e >= 0 && !calibration_wait_range((uint8_t) e,
+			(uint8_t) calibration_select_ref_range(ch, reference_value)))
+		status = CALIBRATION_STATUS_ERR;
+	else
+		status = calibration_commit_gain(ch, reference_value, e);
 	if (e >= 0)
 		ext_range_apply_mode(statemachine_handle.current_mode);
 	return status;

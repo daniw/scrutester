@@ -406,9 +406,15 @@ static void draw_range_label(uint8_t ch) {
 static void update_passive_readout(int32_t value_x100, uint8_t ch) {
 	if (ext_range_is_over(ch))
 		snprintf(text, sizeof(text), "    OL");
-	else
-		snprintf(text, sizeof(text), "%3d.%02d", (int) (value_x100 / 100),
-				(int) ((value_x100 < 0 ? -value_x100 : value_x100) % 100));
+	else {
+		int32_t a = value_x100 < 0 ? -value_x100 : value_x100;
+		char num[12];
+
+		// Sign separate: -0.50 would print as " 0.50" with %d of the integer part.
+		snprintf(num, sizeof(num), "%s%d.%02d", value_x100 < 0 ? "-" : "",
+				(int) (a / 100), (int) (a % 100));
+		snprintf(text, sizeof(text), "%6s", num);
+	}
 	LCD_PutStr(passive_readout_x, passive_readout_y, text, FONT_HUGE, TEXT_PRIMARY,
 	C_BLACK);
 	draw_range_label(ch);

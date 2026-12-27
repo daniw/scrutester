@@ -110,6 +110,11 @@ void calibration_zero(calibration_channel_t ch);
  *  bound. */
 calibration_status_t calibration_set_gain(calibration_channel_t ch, float reference_value);
 
+/** Fixes ch's ext channel to the smallest range whose label covers
+ *  reference_value (gain step: readout and commit at that range).
+ *  @return The range, -1 if ch has no ext channel. */
+int8_t calibration_select_ref_range(calibration_channel_t ch, float reference_value);
+
 /** Starts a gain-calibration run of ch (forgets the ranges done). */
 void calibration_gain_run_start(calibration_channel_t ch);
 
