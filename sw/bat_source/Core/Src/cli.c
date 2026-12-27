@@ -990,7 +990,6 @@ void cmd_setGPIO(void) {
 
 void cmd_setDAC(void) {
 	CLI_DEBUG_ONLY();
-	uint8_t  pin;
 	uint16_t value;
 	CLI_CHECK_ARG_CNT(1);
 

@@ -27,7 +27,6 @@ void ADS131M04_selftest(ADS131M04_handle* handle);
 
 void ADS131M04_init(ADS131M04_handle* handle, SPI_HandleTypeDef* _hspi, GPIO_TypeDef* _csPort, uint16_t _csPin,
 		 GPIO_TypeDef* _rstPort, uint16_t _rstPin){
-    uint16_t temp;
 	handle->hspi = _hspi;
     handle->csPort=_csPort;
     handle->csPin = _csPin;
@@ -41,7 +40,7 @@ void ADS131M04_init(ADS131M04_handle* handle, SPI_HandleTypeDef* _hspi, GPIO_Typ
 
     //ADS131M04_configureSPI(handle);
     ADS131M04_sendCommand(handle, ADS131M04_CMD_RESET);
-    temp = ADS131M04_readRegister(handle, ADS131M04_REG_ID);
+    ADS131M04_readRegister(handle, ADS131M04_REG_ID);
 
 
     ADS131M04_configureADC(handle);

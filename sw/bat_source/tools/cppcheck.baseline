@@ -2,7 +2,6 @@ Core/Src/adc.c: constParameterPointer:Parameter 'hadc' can be declared as pointe
 Core/Src/ads131m04.c: badBitmaskCheck:Operator '|' with one operand equal to zero is redundant.
 Core/Src/ads131m04.c: badBitmaskCheck:Operator '|' with one operand equal to zero is redundant.
 Core/Src/ads131m04.c: constParameterPointer:Parameter 'handle' can be declared as pointer to const
-Core/Src/ads131m04.c: unreadVariable:Variable 'temp' is assigned a value that is never used.
 Core/Src/ads131m04_config.c: unreadVariable:Variable 'value' is assigned a value that is never used.
 Core/Src/ads131m04_config.c: variableScope:The scope of the variable 'value' can be reduced.
 Core/Src/bq76905.c: constParameterPointer:Parameter 'handle' can be declared as pointer to const
@@ -11,7 +10,6 @@ Core/Src/bq76905.c: constParameterPointer:Parameter 'handle' can be declared as 
 Core/Src/bq76905.c: constParameterPointer:Parameter 'handle' can be declared as pointer to const
 Core/Src/bq76905.c: constParameterPointer:Parameter 'handle' can be declared as pointer to const
 Core/Src/cli.c: arrayIndexThenCheck:Array index 'number_of_args' is used before limits check.
-Core/Src/cli.c: unusedVariable:Unused variable: pin
 Core/Src/cli.c: variableScope:The scope of the variable 'led_current' can be reduced.
 Core/Src/cli_flash_test.c: duplicateCondition:The if condition is the same as the previous if condition
 Core/Src/cli_flash_test.c: knownConditionTrueFalse:Condition 'status==W25N01GV_OK' is always true
@@ -77,9 +75,6 @@ Core/Src/usart.c: constParameterPointer:Parameter 'uartHandle' can be declared a
 Core/Src/usart.c: constParameterPointer:Parameter 'uartHandle' can be declared as pointer to const
 Core/Src/w25n01gv.c: redundantAssignment:Variable 'reg_conf' is reassigned a value before the old one has been used.
 Core/Src/w25n01gv.c: redundantAssignment:Variable 'reg_conf' is reassigned a value before the old one has been used.
-Core/Src/w25n01gv.c: unreadVariable:Variable 'status' is assigned a value that is never used.
-Core/Src/w25n01gv.c: unreadVariable:Variable 'status' is assigned a value that is never used.
-Core/Src/w25n01gv.c: unreadVariable:Variable 'status' is assigned a value that is never used.
 Core/Src/w25n01gv.c: variableScope:The scope of the variable 'chunk' can be reduced.
 Core/Src/w25n01gv.c: variableScope:The scope of the variable 'column_addr' can be reduced.
 Core/Src/w25n01gv.c: variableScope:The scope of the variable 'page_addr' can be reduced.

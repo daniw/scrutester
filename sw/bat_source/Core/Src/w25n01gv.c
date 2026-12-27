@@ -341,7 +341,7 @@ w25n01gv_status_t w25n01gv_write(w25n01gv_handle *hw25n01gv, uint8_t *data, uint
 					status = w25n01gv_set_prot(hw25n01gv, reg_prot.fields.block_prot, reg_prot.fields.top_bot_prot);
 				}
 				if (status == W25N01GV_OK) {
-					status = w25n01gv_wait_busy(hw25n01gv);
+					w25n01gv_wait_busy(hw25n01gv);
 				}
 				return W25N01GV_WRITE_NON_EMPTY;
 			}
@@ -365,7 +365,7 @@ w25n01gv_status_t w25n01gv_write(w25n01gv_handle *hw25n01gv, uint8_t *data, uint
 				status = w25n01gv_set_prot(hw25n01gv, reg_prot.fields.block_prot, reg_prot.fields.top_bot_prot);
 			}
 			if (status == W25N01GV_OK) {
-				status = w25n01gv_wait_busy(hw25n01gv);
+				w25n01gv_wait_busy(hw25n01gv);
 			}
 			return W25N01GV_PROG_FAILURE;
 		}
@@ -387,7 +387,7 @@ w25n01gv_status_t w25n01gv_write(w25n01gv_handle *hw25n01gv, uint8_t *data, uint
 				status = w25n01gv_set_prot(hw25n01gv, reg_prot.fields.block_prot, reg_prot.fields.top_bot_prot);
 			}
 			if (status == W25N01GV_OK) {
-				status = w25n01gv_wait_busy(hw25n01gv);
+				w25n01gv_wait_busy(hw25n01gv);
 			}
 			return W25N01GV_PROG_FAILURE;
 		}
