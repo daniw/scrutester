@@ -193,6 +193,7 @@ typedef struct{
     void BQ76905_readAllValuesAsync(BQ76905_handle* handle);
     uint32_t BQ76905_data_age_ms(const BQ76905_handle* handle);
     uint8_t BQ76905_data_stale(const BQ76905_handle* handle);
+    int16_t BQ76905_ts_degC(const BQ76905_handle* handle);
     
     /**
      * Starts synchropnous read of all measurement values.

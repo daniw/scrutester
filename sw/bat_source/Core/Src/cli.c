@@ -1032,8 +1032,8 @@ void cmd_printBMS(void){
 	  printf("VoltageRegisters.Reg18Voltage        = %u\r\n",    bms.VoltageRegisters.Reg18Voltage);
 	  printf("VoltageRegisters.VssVoltage          = %u\r\n",    bms.VoltageRegisters.VssVoltage);
 	  printf("VoltageRegisters.StackVoltage        = %u mV\r\n", bms.VoltageRegisters.StackVoltage);
-	  printf("VoltageRegisters.IntTemp             = %u\r\n",    bms.VoltageRegisters.IntTemp);
-	  printf("VoltageRegisters.TSTemp              = %u\r\n",    bms.VoltageRegisters.TSTemp);
+	  printf("VoltageRegisters.IntTemp             = %d °C\r\n", (int16_t) bms.VoltageRegisters.IntTemp);
+	  printf("VoltageRegisters.TSTemp              = %d °C (raw %u)\r\n", BQ76905_ts_degC(&bms), bms.VoltageRegisters.TSTemp);
 	  printf("\n");
 	  printf("CurrentRegisters.RawCurrent          = 0x%04X%04X\r\n",  (uint16_t)(bms.CurrentRegisters.RawCurrent>>16),(uint16_t)(bms.CurrentRegisters.RawCurrent));
 	  printf("CurrentRegisters.CC2Current          = %d mA\r\n",       bms.CurrentRegisters.CC2Current);

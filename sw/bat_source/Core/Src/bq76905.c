@@ -11,6 +11,7 @@
 #include "i2c.h"
 #include "event.h"
 #include "timer.h"
+#include "temp_conv.h"
 
 
     /**
@@ -163,6 +164,18 @@ uint32_t BQ76905_data_age_ms(const BQ76905_handle *handle) {
  */
 uint8_t BQ76905_data_stale(const BQ76905_handle *handle) {
 	return BQ76905_data_age_ms(handle) > BQ76905_STALE_ms;
+}
+
+/**
+ * @brief Battery NTC temperature from the TS pin reading.
+ * @param handle BMS handle.
+ * @return Temperature in degC, -50 = open NTC.
+ */
+int16_t BQ76905_ts_degC(const BQ76905_handle *handle) {
+	// Same NTC as the temp_conv table (12 bit, 10k pull-up). The BMS has 20k
+	// and 32768 * 3/5 counts full scale (TRM 5.4), so convert the ratio.
+	uint32_t ts = handle->VoltageRegisters.TSTemp;
+	return temp_deg_int((uint16_t) (4096UL * 2 * ts / (19661 + ts)));
 }
 
 inline void BQ76905_resetAlarmStatus(BQ76905_handle* handle){
