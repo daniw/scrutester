@@ -106,8 +106,8 @@ void ctrl_main_charge_handover(int32_t v_in_mV, int32_t v_term_mV);
 /* Called once the relay has settled: the current reference starts ramping
  * from 0 A. */
 void ctrl_main_charge_start_ramp(void);
-/* CV outer loop, main context, every statemachine tick while the ISR is in
- * CHG_PHASE_CV: sets the CC loop's current from 4 x max cell voltage. */
+/* CC -> CV switch-over and CV outer loop, main context, every statemachine
+ * tick in CHARGE: sets the CC loop's current from 4 x max cell voltage. */
 void ctrl_main_charge_cv_step(uint16_t cell_max_mV);
 /* RESISTANCE_1mA outer loop (I_ISO -> buck setpoint), every statemachine tick. */
 void ctrl_main_res_1mA_step(void);

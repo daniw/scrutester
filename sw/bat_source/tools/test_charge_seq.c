@@ -155,7 +155,7 @@ static void test_phase_stepper(void) {
 	for (int i = 0; i < 4; i++)
 		CHECK(step(&s, CHG_PHASE_CLOSE, 0, 0) == CHG_ACT_NONE);
 	CHECK(step(&s, CHG_PHASE_CLOSE, 0, 0) == CHG_ACT_START_RAMP);
-	CHECK(charge_seq_may_complete(&s));
+	CHECK(!charge_seq_may_complete(&s)); // CC: not before CV
 
 	/* Current flowing: never abort. */
 	for (int i = 0; i < 500; i++)
@@ -220,7 +220,7 @@ static void test_manual_step(void) {
 	for (int i = 0; i < 4; i++)
 		CHECK(step(&s, CHG_PHASE_CLOSE, 0, 0) == CHG_ACT_NONE);
 	CHECK(step(&s, CHG_PHASE_CLOSE, 0, 0) == CHG_ACT_START_RAMP);
-	CHECK(charge_seq_may_complete(&s));
+	CHECK(!charge_seq_may_complete(&s)); // CC: not before CV
 
 	/* Turning manual mode off before the pause point: runs straight through. */
 	charge_seq_init(&s, 0);
@@ -277,7 +277,7 @@ static void test_low_current_recovery(void) {
 	charge_seq_init(&s, 1);
 	CHECK(s.phase == CHG_PHASE_CC_RAMP);
 	CHECK(s.low_current_recovery);
-	CHECK(charge_seq_may_complete(&s)); // no need to wait for PRECHARGE/CLOSE first
+	CHECK(!charge_seq_may_complete(&s)); // CC: not before CV
 
 	/* Reference low: never abort. */
 	for (int i = 0; i < 500; i++)

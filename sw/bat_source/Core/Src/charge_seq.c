@@ -188,7 +188,7 @@ charge_seq_action_t charge_seq_step(charge_seq_t *s, const charge_seq_in_t *in,
 }
 
 uint8_t charge_seq_may_complete(const charge_seq_t *s) {
-	return s->phase == CHG_PHASE_CC_RAMP || s->phase == CHG_PHASE_CV;
+	return s->phase == CHG_PHASE_CV;
 }
 
 const char *charge_seq_phase_name(charge_phase_t phase) {

@@ -141,7 +141,7 @@ void charge_seq_request_advance(charge_seq_t *s);
 /* True while PRECHARGE has finished and manual mode is holding it there. */
 uint8_t charge_seq_awaiting_advance(const charge_seq_t *s);
 
-/* The end-of-charge exit only makes sense once current is actually flowing. */
+/* The end-of-charge exit only makes sense in CV. */
 uint8_t charge_seq_may_complete(const charge_seq_t *s);
 
 /* Short label for the display and the debug print ("PRE", "CLOSE", ...). */

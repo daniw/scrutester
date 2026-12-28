@@ -1088,10 +1088,10 @@ static void statemachine_charge_debug_print(uint16_t cell_max) {
 	static uint8_t print_div;
 	if (++print_div >= 5) { // ~10 Hz at the 20 ms tick
 		print_div = 0;
-		printf("Charging: %s, I_OUT: %5d, I_OUT_ext_mA: %5ld, V_IN: %5ld, V_OUT: %5ld, "
+		printf("Charging: %s, I_BAT: %5d, I_OUT_ext_mA: %5ld, V_IN: %5ld, V_OUT: %5ld, "
 				"V_TERM: %5ld, Stack: %5u, max(cell): %4u\r\n",
 				charge_seq_phase_name(ctrl_main_handle.charge_phase),
-				-adc_data.converted.i_out, -adc_data.converted.i_out_ext_mA_filt,
+				bms.CurrentRegisters.CC2Current, -adc_data.converted.i_out_ext_mA_filt,
 				adc_data.converted.v_in_filt, adc_data.converted.v_out,
 				adc_data.converted.v_term_ext_mv_filt,
 				bms.VoltageRegisters.StackVoltage, cell_max);
@@ -1102,11 +1102,13 @@ static void statemachine_charge_debug_print(uint16_t cell_max) {
 /** @brief CHARGE exit conditions: decides, prints the reason, ends the charge. */
 static void statemachine_charge_exit_step(uint16_t cell_min, uint16_t cell_max,
 		uint32_t elapsed_ms) {
-	// Exit conditions. End of charge only counts once current is actually
-	// flowing (CC_RAMP/CV); everything else applies in every phase.
+	// Exit conditions. End of charge only counts in CV and on the highest
+	// cell, which CV regulates (the stack stays lower with unequal cells);
+	// everything else applies in every phase. Taper on the battery current:
+	// the terminal current includes the device's own consumption (~100 mA).
 	uint8_t at_end = charge_seq_may_complete(&charge_seq)
-			&& bms.VoltageRegisters.StackVoltage >= CTRL_PARAM_CHARGE_END_VOLTAGE_mV
-			&& -adc_data.converted.i_out_ext_mA <= CTRL_PARAM_CHARGE_TAPER_CURRENT_mA;
+			&& cell_max >= CTRL_PARAM_CHARGE_END_CELL_mV
+			&& bms.CurrentRegisters.CC2Current <= CTRL_PARAM_CHARGE_TAPER_CURRENT_mA;
 	uint8_t balanced = (cell_max - cell_min <= CTRL_PARAM_CHARGE_CELL_SPREAD_mV);
 	if (at_end && !balanced)
 		charge_balance_ticks++;
@@ -1142,10 +1144,10 @@ static void statemachine_charge_exit_step(uint16_t cell_min, uint16_t cell_max,
 	if (charge_completed || charge_timeout || bms_fault || supply_low) {
 		if (charge_completed) {
 			printf("CHARGE exit: end voltage reached and current tapered off "
-					"(stack=%umV >= end=%dmV, i_out=%ldmA <= taper=%dmA, spread=%umV)\r\n",
-					bms.VoltageRegisters.StackVoltage, CTRL_PARAM_CHARGE_END_VOLTAGE_mV,
-					-adc_data.converted.i_out_ext_mA, CTRL_PARAM_CHARGE_TAPER_CURRENT_mA,
-					cell_max - cell_min);
+					"(stack=%umV, max cell=%umV >= %dmV, i_bat=%dmA <= taper=%dmA, spread=%umV)\r\n",
+					bms.VoltageRegisters.StackVoltage, cell_max, CTRL_PARAM_CHARGE_END_CELL_mV,
+					bms.CurrentRegisters.CC2Current, CTRL_PARAM_CHARGE_TAPER_CURRENT_mA,
+					(unsigned) (cell_max - cell_min));
 		}
 		if (charge_timeout && !charge_completed) {
 			printf("CHARGE exit: timeout after %lus\r\n", CTRL_PARAM_CHARGE_MAX_TIME_s);

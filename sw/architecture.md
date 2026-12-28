@@ -421,13 +421,11 @@ CHARGE on the next tick; it is cleared when the charger is removed
 (`v_term_ext_mv` < `CTRL_PARAM_CHARGE_START_VIN_LOW_mV`). `charge_percentage`
 is set to 100 % and the accumulator reset only on true completion.
 
-The CC→CV latch and the cycle-termination check both key off the same
-sensor, the BMS `StackVoltage`, against `CTRL_PARAM_CHARGE_END_VOLTAGE_mV` —
-the latch additionally requires `StackVoltage` to be within a sanity range
-(`CTRL_PARAM_STACK_VOLTAGE_MIN/MAX_VALID_mV`) before it fires, guarding
-against latching on a bad BMS reading. This corrects an earlier version of
-this document, which claimed the latch tested the internal `v_in` instead;
-current code shows no such path.
+The CC→CV latch (`ctrl_main_charge_cv_step()`, main context) fires when
+`4 × highest cell voltage` or the BMS `StackVoltage` reaches
+`CTRL_PARAM_CHARGE_END_VOLTAGE_mV`, and only while `StackVoltage` is within a
+sanity range (`CTRL_PARAM_STACK_VOLTAGE_MIN/MAX_VALID_mV`), guarding against
+latching on a bad BMS reading.
 
 **Deep-discharge / BMS undervoltage recovery charging.** If the pack is
 discharged far enough that the BQ76905 latches a cell-undervoltage (CUV)
@@ -480,14 +478,14 @@ PI (`ctrl_main_charge_cv_step()`, main context, every 50 Hz tick) regulates
 `4 × highest cell voltage` (BMS, 10 Hz) and sets the CC loop's target
 (`charge_cv_current_mA`), clamped to [0, `current_reference_mA`]. So the
 current stays limited in CV (charger steps, load changes), and CV turns into
-the taper on its own. At the CC→CV latch the ISR preloads the CV integrator
+the taper on its own. At the CC→CV latch it preloads the CV integrator
 with the present current reference (no step). `setPI` uses each table row's
 `rate_hz` (CTRL_FREQ, 50 Hz for ChargeVoltage).
-**Residual concern**: the latch/termination logic still gates on real
-`StackVoltage`, while the CV loop itself now regulates towards an
-*extrapolated* `4 × max-cell` target — under significant cell imbalance
-these two quantities diverge, which is untested. The cycle terminates once
-`StackVoltage` ≥ end voltage, output current has tapered below
+The latch, the CV loop and the termination all use the highest cell, so an
+unbalanced pack (stack below 14.0 V in CV) also ends. The cycle terminates in
+CV once the highest cell is ≥ `CTRL_PARAM_CHARGE_END_CELL_mV` (3480 mV), the
+BMS battery current (`CC2Current`, not the terminal current, which includes the
+device's own ~100 mA) has tapered below
 `CTRL_PARAM_CHARGE_TAPER_CURRENT_mA`, **and** the cell-voltage spread
 (`max(cell) - min(cell)`) is ≤ `CTRL_PARAM_CHARGE_CELL_SPREAD_mV` (50 mV), or
 after `CTRL_PARAM_CHARGE_BALANCE_TIMEOUT_s` (1 h) at end voltage/taper with a
@@ -950,7 +948,7 @@ unconditional per loop iteration — a dead control ISR alone would not trip it
 | 6 | Voltage ref | Reference rail requires output load capacitor for stability |
 | 7 | PID tuning | Bench-tuned: Buck, Boost, FourSwitch (V_in ~13 V, light load) and Current (P > 0.01 oscillates, I > 3.5 unstable). Still initial values: BoostIoutLimit (limiter bench-checked in 60V and 10A), ChargeCurrent (I 0.02/s, bench: 0.1/s oscillated on the slow BMS current), ChargeVoltage, HVVoltage, HVCurrent, 10AVoltLimit (= buck gains), and the EMI parameters. The I gains are limited by the ~246 Hz external ADC that feeds the I-terms (#19). Treat the first run of an untuned loop as a bench bring-up. |
 | 8 | ISOMETER ADC | Fixed (`e5bde9a`): ISOMETER now names its trigger explicitly (`ADC_TRIGGER_HRTIM_HV`, see `mode_table.c`), so the loop rate no longer depends on mode history. The rate was ~11.7 kHz (post-scaler ÷15); TRG5 post-scaler ÷7 (÷4 since the change from 350 to 200 kHz) gives exactly `CTRL_FREQ`, gains unchanged (integral action and ramp ~2.1× faster than before on the bench). |
-| 9 | Charge thresholds | The CC→CV latch and cycle termination both key off the BMS `StackVoltage` against `CTRL_PARAM_CHARGE_END_VOLTAGE_mV` (consistent — this corrects an earlier version of this table, which claimed the latch tested `v_in`). The CV tail's own PI loop, however, now regulates towards `4 × highest cell voltage` rather than `StackVoltage` (see §3, Charging). Under significant cell imbalance, the quantity being latched/terminated on (real `StackVoltage`) and the quantity the CV loop is driving towards (extrapolated `4 × max-cell`) can diverge — untested. Termination also now requires the cell-voltage spread to be ≤ 50 mV, which should catch most of this in practice, but the two-sensor tension itself is unresolved. |
+| 9 | Charge thresholds | Latch, CV loop and termination all key off the highest cell (the stack stays below 14.0 V with unequal cells, seen on the bench: 13.544 V with one cell at 3.500 V). Not bench-tested yet. |
 | 10 | Data logging | QSPI flash driver exists and holds the icon store, but logging is not wired into the application |
 | 11 | Error log | Since `213986a` `error_Work()` runs in the main loop and `error_Write()` prints each queued error on the CLI; a full queue drops the oldest. Now persistent and shown on screen, see "Error log" in §8 (bench check pending). |
 | 12 | Charge start | The multi-phase CHARGE start (§3) has been run on the bench and works with the current tuning (`CTRL_PARAM_CHARGE_PRECHARGE_*`, `CTRL_PARAM_CHARGE_RAMP_s` — see §3 for the values). An audible oscillation/whine was observed while the voltage first rises, clearing after roughly 1 s; suspected but **not confirmed by a scope capture** to be the open-loop, unregulated `PRECHARGE` exciting the `OUT_LV` LC tank near its resonance (10 µH inductor, 33 µF `OUT_LV` bank C22–C36 → ≈8.8 kHz, audible), since nothing damps it while `V_OUT`/`I_OUT` are unmeasured there. Shortening the ramps and raising `PRECHARGE_RATIO` (since lowered to 0.97, see §3) reduced it to where it's no longer a problem in practice, but the mechanism itself is unconfirmed. Remaining open items: the relay settle time (`CTRL_PARAM_CHARGE_RELAY_SETTLE_ms`, datasheet not in the repo) and the duty model (unloaded synchronous boost, PRIM at full duty) are still bench assumptions, not measured. A future `OUT_LV` divider on a spare ADC channel would allow closing the PRECHARGE loop and would let `I_BAT` (already sampled during CHARGE) or a real voltage loop actively damp this instead of relying on tuning alone. |

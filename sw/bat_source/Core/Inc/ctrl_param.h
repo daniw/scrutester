@@ -166,11 +166,13 @@
 // this is only the power-on default.
 #define CTRL_PARAM_BATTERY_CAPACITY_mAs (4500UL*3600UL)
 
-// Charge is only considered finished once the current has tapered below
-// this (in addition to reaching CTRL_PARAM_CHARGE_END_VOLTAGE_mV) - roughly
+// Charge is only considered finished once the BMS battery current is below
+// this (in CV, with the highest cell at its end voltage) - roughly
 // C/20 for the 4.5Ah pack. Placeholder needing bench tuning, like the other
 // charge params.
 #define CTRL_PARAM_CHARGE_TAPER_CURRENT_mA 100
+// Highest cell counts as full within this margin below the CV setpoint.
+#define CTRL_PARAM_CHARGE_END_CELL_mV (CTRL_PARAM_CHARGE_END_VOLTAGE_mV/4 - 20)
 // End of charge must hold this long: longer than CTRL_PARAM_CHARGE_REMOVED_ms,
 // else a removed charger counts as "finished, 100 %".
 #define CTRL_PARAM_CHARGE_END_HOLD_ms 1000

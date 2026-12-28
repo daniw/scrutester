@@ -455,22 +455,6 @@ static void ctrl_charge(const ADC_CONVERTED_DATA *meas) {
 		if (ctrl_main_handle.charge_phase == CHG_PHASE_CLOSE)
 			break;
 
-		uint16_t stack_mV = bms.VoltageRegisters.StackVoltage;
-		uint8_t stack_valid =
-				(stack_mV >= CTRL_PARAM_STACK_VOLTAGE_MIN_VALID_mV)
-						&& (stack_mV <= CTRL_PARAM_STACK_VOLTAGE_MAX_VALID_mV);
-
-		if (ctrl_main_handle.charge_phase == CHG_PHASE_CC_RAMP&& stack_valid
-		&& stack_mV >= CTRL_PARAM_CHARGE_END_VOLTAGE_mV) {
-			// Hand the CV loop (main context from here on) the present
-			// current, so the switch-over has no step.
-			float ref_A = ctrl_pi_charge_current.ref;
-			ctrl_main_handle.charge_cv_current_mA = (uint32_t) (ref_A * 1000.0F);
-			ctrl_pi_charge_voltage.prev_I_action = ref_A;
-			ctrl_main_handle.charge_cv_phase = 1;
-			ctrl_main_handle.charge_phase = CHG_PHASE_CV;
-		}
-
 		// The CC loop runs in CV too, its target set by the CV loop.
 		ctrl_charge_current(
 				ctrl_main_handle.charge_phase == CHG_PHASE_CV ?
@@ -906,11 +890,27 @@ static void ctrl_charge_current(uint32_t target_mA,
 /* See ctrl_main.h. The upper limit follows current_reference_mA, so the
  * deep-discharge stepper and the normal target both cap the CV current. */
 void ctrl_main_charge_cv_step(uint16_t cell_max_mV) {
-	if (ctrl_main_handle.mode != CTRL_MODE_CHARGE
-			|| ctrl_main_handle.charge_phase != CHG_PHASE_CV)
+	if (ctrl_main_handle.mode != CTRL_MODE_CHARGE)
 		return;
 
-	float v_V = (BQ76905_PACK_CELL_COUNT * (uint32_t) cell_max_mV) / 1000.0F;
+	uint32_t v_mV = BQ76905_PACK_CELL_COUNT * (uint32_t) cell_max_mV;
+	uint16_t stack_mV = bms.VoltageRegisters.StackVoltage;
+	if (ctrl_main_handle.charge_phase == CHG_PHASE_CC_RAMP
+			&& stack_mV >= CTRL_PARAM_STACK_VOLTAGE_MIN_VALID_mV
+			&& stack_mV <= CTRL_PARAM_STACK_VOLTAGE_MAX_VALID_mV
+			&& (v_mV >= CTRL_PARAM_CHARGE_END_VOLTAGE_mV
+					|| stack_mV >= CTRL_PARAM_CHARGE_END_VOLTAGE_mV)) {
+		// Start from the present current, so the switch-over has no step.
+		float ref_A = ctrl_pi_charge_current.ref;
+		ctrl_main_handle.charge_cv_current_mA = (uint32_t) (ref_A * 1000.0F);
+		ctrl_pi_charge_voltage.prev_I_action = ref_A;
+		ctrl_main_handle.charge_cv_phase = 1;
+		ctrl_main_handle.charge_phase = CHG_PHASE_CV; // last: the ISR acts on it
+	}
+	if (ctrl_main_handle.charge_phase != CHG_PHASE_CV)
+		return;
+
+	float v_V = v_mV / 1000.0F;
 	ctrl_pi_charge_voltage.ref = ctrl_main_handle.voltage_reference_mV / 1000.0F;
 	ctrl_pi_charge_voltage.sat_limit_high =
 			ctrl_main_handle.current_reference_mA / 1000.0F;

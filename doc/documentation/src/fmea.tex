@@ -66,9 +66,9 @@ severity:
         {Per-mode firmware limits on terminal voltage and output current (\texttt{protection\_param.h}, external \ac{ADC}, \qty{20}{\milli\second} poll) stop the converter; hardware backstops: \acs{BMS} autonomous protection, \acs{OVP} crowbar (\secref{sec_ovp}). Treat every first activation of a loop that has not yet been bench-tuned as bring-up, not validated behaviour.}
     \FMEAItemModerate
         {[FW] CV-tail regulation target can diverge from the latch/termination sensor}
-        {The CC$\to$CV latch and cycle termination both key off the \ac{BMS} StackVoltage against the same threshold (consistent). Once in CV, though, the loop itself regulates towards $4 \times$ the highest individual cell voltage rather than StackVoltage, to protect the most-charged cell under imbalance.}
-        {Under significant cell imbalance, the quantity being latched/terminated on (real StackVoltage) and the quantity the CV loop drives towards (extrapolated $4\times$max-cell) can disagree -- untested at the time of writing.}
-        {Termination additionally requires the cell-voltage spread to be $\leq$\qty{50}{\milli\volt}, which should catch most of this in practice, but the underlying two-target tension is unresolved. Open item -- watch during bench validation with an intentionally imbalanced pack.}
+        {The CV loop regulates $4 \times$ the highest cell voltage, to protect the most-charged cell under imbalance. The CC$\to$CV latch and the cycle termination used to key off the \ac{BMS} StackVoltage instead.}
+        {With unequal cells CV started late (highest cell above its end voltage) and the charge never ended normally (seen on the bench: \qty{13.544}{\volt} stack with one cell at \qty{3.500}{\volt}).}
+        {Latch and termination now use the highest cell as well; a cell spread above \qty{50}{\milli\volt} ends the charge after one hour of balancing. Open item -- bench validation with an unbalanced pack pending.}
     \FMEAItemMinor
         {[FW, closed] Coulomb counter / passed-charge unit error}
         {Passed-charge integration used the wrong unit (0.25 userAsec), skewing reported \acs{SoC}/passed charge.}
