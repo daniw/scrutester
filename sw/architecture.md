@@ -769,7 +769,7 @@ and CHARGE is not auto-entered. `EXT_ADC_DEBUG` prints the values per channel.
 | `mode_table.c` | Per-mode descriptor table — single source of truth for mode data |
 | `ctrl_main.c` | Control mode dispatch, per-mode PI loops, PID registry, CHARGE phase handling in the ISR |
 | `vout_region.c` | HAL-free full-range region choice, region transition steps, burst plan (host-tested) |
-| `balancing.c` | Cell balancing mask written to the BMS every tick |
+| `balancing.c` | Cell balancing mask, sent to the BMS on change and every 5 s (the BMS stops balancing after 20 s) |
 | `emc_monitor.c` | EMI-mode EMC immunity monitor (`EMI_DEBUG`); criteria in `emc_param.h` |
 | `charge_seq.c` | HAL-free CHARGE start sequencing: duty formulas, PRECHARGE ramp, phase stepper, no-current detector (host-tested) |
 | `ctrl_PID_control.c` | Generic PI with integrator-clamping anti-windup |

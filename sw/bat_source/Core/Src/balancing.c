@@ -31,8 +31,11 @@ extern ctrl_main_t ctrl_main_handle;
  * balancing until the delta drops below the (lower) stop threshold. */
 #define BALANCING_START_THRESHOLD_mV 30
 #define BALANCING_STOP_THRESHOLD_mV  20
+/* The BQ76905 stops balancing 20 s after the last command (TRM 10.1). */
+#define BALANCING_RESEND_ms 5000
 
 static uint8_t balancing_active_mask;
+static uint32_t balancing_sent_ms;
 static uint8_t balancing_manual_override;
 
 void balancing_update(void) {
@@ -60,9 +63,11 @@ void balancing_update(void) {
 		}
 	}
 
-	if (target_mask != balancing_active_mask) {
+	if (target_mask != balancing_active_mask
+			|| (target_mask && HAL_GetTick() - balancing_sent_ms >= BALANCING_RESEND_ms)) {
 		BQ76905_EnableBalancing(&bms, target_mask);
 		balancing_active_mask = target_mask;
+		balancing_sent_ms = HAL_GetTick();
 	}
 }
 

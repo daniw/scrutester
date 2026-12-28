@@ -62,8 +62,9 @@
 #define BQ76905_CONFIG_VALUE_CONFIG_FET_OPTIONS        0x1A // FET EN and Serial FET and CHG FET enabled during sleep
 #define BQ76905_CONFIG_VALUE_CONFIG_CHARGE_DET_TIME    0x01 // DEFAULT
 #define BQ76905_CONFIG_VALUE_BAL_CONFIG                0x02 // DEFAULT 1ms Delay
-#define BQ76905_CONFIG_VALUE_BAL_MIN_TEMP              0x0B // DEFAULT ToDo: Derive Value
-#define BQ76905_CONFIG_VALUE_BAL_MAX_TEMP              0x2C // DEFAULT ToDo: Derive Value
+// NTC: cold = high counts, so MIN_TEMP > MAX_TEMP, else balancing is never allowed.
+#define BQ76905_CONFIG_VALUE_BAL_MIN_TEMP              0x2C // ~1 degC (10k NTC B3380, 20k pull-up), LSB 256 counts
+#define BQ76905_CONFIG_VALUE_BAL_MAX_TEMP              0x0B // ~57 degC
 #define BQ76905_CONFIG_VALUE_BAL_MAX_INT_TEMP          0x55 // DEFAULT 85°C
 #define BQ76905_CONFIG_VALUE_PROT_EN_A                 0xF5 // COV, CUV, SCD, OCD1, OCC, REGOUT
 #define BQ76905_CONFIG_VALUE_PROT_EN_B                 0x02 // OTINT // ToDo: Enable External OT and UT
