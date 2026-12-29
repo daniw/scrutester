@@ -31,6 +31,7 @@
 #include "irq_priority.h"
 #include "w25n01gv.h"
 #include "ctrl_param.h"
+#include "hv_duty_limit.h"
 #include "rtc.h"
 #include "lcd.h"
 #include "input.h"
@@ -1113,6 +1114,7 @@ void cmd_setDuty(void){
 	CLI_DEBUG_ONLY();
 	uint8_t  channel;
 	float value;
+	float hv_max = hv_duty_ceiling(config_store.hardware_data.serial_number);
 	CLI_CHECK_ARG_CNT(2);
 
 	char *end;
@@ -1123,7 +1125,7 @@ void cmd_setDuty(void){
 	return;
 	case 1: hrtim_set_duty(HRTIM_CHANNEL_SEK, value);
 	return;
-	case 2: hrtim_set_duty(HRTIM_CHANNEL_HV, value);
+	case 2: hrtim_set_duty(HRTIM_CHANNEL_HV, value > hv_max ? hv_max : value);
 	return;
 	}
 }

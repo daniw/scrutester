@@ -278,12 +278,17 @@ headroom, noise capped the duty on random ticks and dragged the voltage I part
 (bench). The headroom is per limiter: ISOMETER uses `CTRL_PARAM_HV_LIMITER_HEADROOM` (0.1 of its 0.5 ceiling = 0.05 duty), because the HV voltage P on the internal `v_hv` jitters the duty per tick and 0.02 capped the jitter and held 500 V at 400 V (bench); the headroom must exceed the tick-to-tick duty jitter. Limiter I default 20/s. Gains bench-tuned at V_in ~13 V, light load; limiter bench-checked in 60V and 10A.
 
 **HV duty limit** (ISOMETER, `hv_duty_limit()`): the HVVoltage PI is limited each
-tick to the lowest of `CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH` (0.5), 6.2 V / V_IN
+tick to the lowest of the fixed ceiling, 6.2 V / V_IN
 (V_IN = `v_in_filt`; on-time; below 0.5 for V_IN > 12.4 V, so normally the ceiling with the 4-cell
 pack) and 0.9 * Vr / (Vr + V_IN) with Vr = V_HV / 30 (core demagnetises
 within the off-time). At V_HV = 0 the limit is 0 and the converter starts on the
 HRTIM minimum pulse (0.75 %). A change of the lowest limit is printed on the CLI
 in `DEBUG` builds (CubeIDE Debug configuration; `ctrl_main_hv_limit_log()`, polled every statemachine tick).
+
+The ceiling (`hv_duty_ceiling()`) is `CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH` (0.5) only on
+the device with serial number `CTRL_PARAM_HV_FULL_DUTY_SERIAL` (8); all others, including an
+unprogrammed serial number (0), stay at `CTRL_PARAM_HV_DUTY_OTHERS` (0.11, the on-time of the former 0.2 at 350 kHz). It also caps the CLI
+`setDuty` for HV.
 
 **Parked-leg sync and pulse skipping** (60V, 10A and RESISTANCE_1A/1mA modes,
 `VOUT_SYNC_BURST_DISABLE` in `debug.h` removes it). The parked leg's 1.5 % low pulse used

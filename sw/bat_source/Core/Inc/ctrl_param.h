@@ -109,6 +109,10 @@
 #define CTRL_PARAM_HV_VOLTAGE_I (0.1F/CTRL_FREQ)
 #define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_HIGH 0.5F
 #define CTRL_PARAM_HV_VOLTAGE_DUTY_SAT_LOW 0.0F
+// Safeguard: only the device with this serial number (setSerial) may use the
+// full ceiling, all others stay at ..._DUTY_OTHERS.
+#define CTRL_PARAM_HV_FULL_DUTY_SERIAL 8
+#define CTRL_PARAM_HV_DUTY_OTHERS 0.11F // on-time of the former 0.2 at 350 kHz
 // Further duty limits, see hv_duty_limit().
 #define CTRL_PARAM_HV_DUTY_VBAT_V 6.2F // V_bat * duty; valid for CTRL_PARAM_SW_FREQ_HV
 #define CTRL_PARAM_HV_TURNS_RATIO 30.0F // 3 x 80 : 8 turns

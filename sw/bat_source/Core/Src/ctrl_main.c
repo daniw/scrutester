@@ -946,7 +946,7 @@ static void ctrl_voltage_hv(int32_t voltage_meas_mV,
 	hv_limit_source_t source;
 	// Voltage PI only: the limiter's headroom scales with its own sat limit.
 	ctrl_pi_voltage_hv.sat_limit_high = hv_duty_limit(v_in_mV, voltage_meas_mV,
-			&source);
+			hv_duty_ceiling(config_store.hardware_data.serial_number), &source);
 #ifdef DEBUG
 	hv_limit_source = source;
 #endif
